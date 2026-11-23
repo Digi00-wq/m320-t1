@@ -1,0 +1,68 @@
+[
+  {
+    "file": "group_ticket.cpp",
+    "arguments": [
+      "/usr/bin/g++",
+      "group_ticket.cpp",
+      "-o",
+      "main.out"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/v2",
+    "output": "main.out"
+  },
+  {
+    "file": "main.cpp",
+    "arguments": [
+      "/usr/bin/g++",
+      "main.cpp",
+      "-o",
+      "main.out"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/v2",
+    "output": "main.out"
+  },
+  {
+    "file": "management.cpp",
+    "arguments": [
+      "/usr/bin/g++",
+      "management.cpp",
+      "-o",
+      "main.out"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/v2",
+    "output": "main.out"
+  },
+  {
+    "file": "standard_ticket.cpp",
+    "arguments": [
+      "/usr/bin/g++",
+      "standard_ticket.cpp",
+      "-o",
+      "main.out"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/v2",
+    "output": "main.out"
+  },
+  {
+    "file": "ticket.cpp",
+    "arguments": [
+      "/usr/bin/g++",
+      "ticket.cpp",
+      "-o",
+      "main.out"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/v2",
+    "output": "main.out"
+  },
+  {
+    "file": "vip_ticket.cpp",
+    "arguments": [
+      "/usr/bin/g++",
+      "vip_ticket.cpp",
+      "-o",
+      "main.out"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/v2",
+    "output": "main.out"
+  }
+]

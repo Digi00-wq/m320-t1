@@ -1,0 +1,67 @@
+[
+  {
+    "file": "main.cpp",
+    "arguments": [
+      "/usr/bin/clang++",
+      "-std=c++23",
+      "-c",
+      "main.cpp",
+      "-o",
+      "main.obj"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/d3-fiban",
+    "output": "main.obj"
+  },
+  {
+    "file": "cli.cpp",
+    "arguments": [
+      "/usr/bin/clang++",
+      "-std=c++23",
+      "-c",
+      "cli.cpp",
+      "-o",
+      "cli.obj"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/d3-fiban",
+    "output": "cli.obj"
+  },
+  {
+    "file": "drink.cpp",
+    "arguments": [
+      "/usr/bin/clang++",
+      "-std=c++23",
+      "-c",
+      "drink.cpp",
+      "-o",
+      "drink.obj"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/d3-fiban",
+    "output": "drink.obj"
+  },
+  {
+    "file": "fridge.cpp",
+    "arguments": [
+      "/usr/bin/clang++",
+      "-std=c++23",
+      "-c",
+      "fridge.cpp",
+      "-o",
+      "fridge.obj"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/d3-fiban",
+    "output": "fridge.obj"
+  },
+  {
+    "file": "manager.cpp",
+    "arguments": [
+      "/usr/bin/clang++",
+      "-std=c++23",
+      "-c",
+      "manager.cpp",
+      "-o",
+      "manager.obj"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/d3-fiban",
+    "output": "manager.obj"
+  }
+]

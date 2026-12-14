@@ -4,3 +4,6 @@ target/
 .classpath
 .project
 .settings
+
+# v3 file repository
+parcels.csv

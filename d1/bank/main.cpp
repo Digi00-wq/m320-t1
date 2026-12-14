@@ -96,7 +96,7 @@ int main() {
         for (MoneyHolder* mh : money_holders) {
             if (mh->get_id() == recipient_id)
                 recipient = mh;
-            else if (mh->get_id() == sender_id)
+            if (mh->get_id() == sender_id)
                 sender = mh;
         }
 

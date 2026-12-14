@@ -1,0 +1,18 @@
+[
+  {
+    "file": "main.cpp",
+    "arguments": [
+      "/usr/bin/clang++",
+      "-std=c++23",
+      "-Wall",
+      "-Wextra",
+      "-O0",
+      "-c",
+      "main.cpp",
+      "-o",
+      "main.obj"
+    ],
+    "directory": "/home/fiban/school/tbz/m320-t1/q3",
+    "output": "main.obj"
+  }
+]

@@ -1,9 +1,11 @@
 package ch.diego.maze;
 
+import ch.diego.maze.ui.HelloWindow;
+
 public class Main {
 
     public static void main(String[] args) {
-        System.out.println("Hello world");
+        HelloWindow.main(args);
     }
 
 }

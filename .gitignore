@@ -4,6 +4,7 @@ target/
 .classpath
 .project
 .settings
+.venv/
 
 # v3 file repository
 parcels.csv

@@ -20,11 +20,14 @@ class Measurer {
     virtual ~Measurer() = 0;
 
     // alpha = angle of attack
-    // re = Reynolds number
-    // tu = turbulence
+    // re = Reynold's number
+    // tu = ambient turbulence
     // These are standard terms in aerodynamics, so they are not spelled out.
     virtual std::optional<MeasureResult> measure(const SeligAirfoil& airfoil, double alpha,
                                                  double re, double tu) = 0;
+
+    std::optional<MeasureResult> measure(const UulAirfoil& airfoil, double alpha, double re,
+                                         double tu);
 };
 
 class NeuralFoilMeasurer : public Measurer {

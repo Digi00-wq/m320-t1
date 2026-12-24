@@ -14,4 +14,9 @@ bool measurerTypeFromString(absl::string_view str, MeasurerType& out) {
     return true;
 }
 
+std::optional<MeasureResult> Measurer::measure(const UulAirfoil& airfoil, double alpha, double re,
+                                               double tu) {
+    return measure(airfoil.toSeligAirfoil(), alpha, re, tu);
+}
+
 } // namespace afo

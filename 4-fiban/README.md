@@ -33,11 +33,13 @@ Compile a fitness function into a shared library with a single function defined.
 Example:
 
 ```cpp
+#include "fitness_function.h"
 
 namespace afo{
 
-double fitnessFunction(...){
-    return 1.0;
+double fitnessFunction(const UulAirfoil& airfoil, const Measurer& measurer) {
+    double fitness = 1.0;
+    return fitness;
 }
 
 } // namespace afo

@@ -1,5 +1,3 @@
-#pragma once
-
 #include "measurer.hpp"
 #include <iostream>
 

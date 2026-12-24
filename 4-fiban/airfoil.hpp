@@ -4,7 +4,9 @@
 #include <absl/strings/string_view.h>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace afo {
 
@@ -24,17 +26,20 @@ class SeligAirfoil;
 
 // Uniform upper/lower Airfoil
 class UulAirfoil : public Airfoil {
+  public:
     static constexpr uint64_t n_points = 128;
 
     // First is leading edge, last is trailing edge
-    // All except first and last are positive
     std::array<double, n_points> upper;
     std::array<double, n_points> lower;
 
-  public:
-    double* upperToLowerIdxPtr(uint64_t upper_to_lower_idx);
+    UulAirfoil(const std::string& serialized);
 
-    Point interpolate(double idx);
+    // Trailing edge -> upper surface -> lower surface -> trailing edge
+    const double* upperToLowerIdxPtr(uint64_t upper_to_lower_idx) const;
+
+    // Interpolate from idx = 0..2*n_points-1 via a catmull-rom spline
+    std::optional<Point> interpolateUpperToLower(double idx) const;
 
     SeligAirfoil toSeligAirfoil() const;
     std::string serialize() const override;
@@ -42,7 +47,11 @@ class UulAirfoil : public Airfoil {
 
 class SeligAirfoil : public Airfoil {
   public:
-    UulAirfoil toUutAirfoil() const;
+    std::vector<Point> points;
+
+    SeligAirfoil(const std::string& serialized);
+
+    UulAirfoil toUulAirfoil() const;
     std::string serialize() const override;
 };
 

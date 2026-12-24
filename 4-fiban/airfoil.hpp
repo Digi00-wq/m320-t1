@@ -1,11 +1,17 @@
 #pragma once
 
 #include "point.hpp"
+#include <absl/strings/string_view.h>
 #include <array>
 #include <cstdint>
 #include <string>
 
 namespace afo {
+
+enum class AirfoilType { UUL, SELIG };
+
+// return false in failure
+bool airfoilTypeFromString(absl::string_view str, AirfoilType& out);
 
 class Airfoil {
   public:

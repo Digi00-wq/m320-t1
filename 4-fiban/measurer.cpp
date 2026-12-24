@@ -5,9 +5,9 @@ namespace afo {
 bool measurerTypeFromString(absl::string_view str, MeasurerType& out) {
     if (str == "xfoil")
         out = MeasurerType::XFOIL;
-    if (str == "neuralfoil")
+    else if (str == "neuralfoil")
         out = MeasurerType::NEURALFOIL;
-    if (str == "hybrid")
+    else if (str == "hybrid")
         out = MeasurerType::HYBRID;
     else
         return false;

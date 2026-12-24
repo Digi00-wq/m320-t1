@@ -8,6 +8,7 @@ namespace afo {
 
 enum class MeasurerType { XFOIL, NEURALFOIL, HYBRID };
 
+// return false on failure
 bool measurerTypeFromString(absl::string_view str, MeasurerType& out);
 
 struct MeasureResult {

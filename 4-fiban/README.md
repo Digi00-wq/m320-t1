@@ -23,7 +23,8 @@ Fitness functions are injected at link time into the binary using `LD_PRELOAD`.
 In `4-fiban`, run:
 
 ```bash
-c++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -O2  *.cpp -o airfoil_optimizer.out
+cmake -S . -B build
+cmake --build build
 ```
 
 ### To compile a fitness function
@@ -38,6 +39,7 @@ Example:
 namespace afo{
 
 double fitnessFunction(const UulAirfoil& airfoil, const Measurer& measurer) {
+    // Return how "good" this airfoil is, higher is better.
     double fitness = 1.0;
     return fitness;
 }
@@ -49,7 +51,7 @@ double fitnessFunction(const UulAirfoil& airfoil, const Measurer& measurer) {
 This example can be compiled with:
 
 ```bash
-c++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -O2 -shared fitness_function.cpp -o fitness_funciton.so
+c++ -std=c++20 -O2 -shared fitness_function.cpp -o fitness_funciton.so
 ```
 
 ### Run the optimizer

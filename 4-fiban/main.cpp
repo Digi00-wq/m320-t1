@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
             if (s == "--population-size") {
                 std::from_chars(next.begin(), next.end(), population_size.value());
             } else if (s == "--num-generations") {
-                std::from_chars(next.begin(), next.end(), population_size.value());
+                std::from_chars(next.begin(), next.end(), n_generations.value());
             } else if (s == "--measurer") {
                 measurerTypeFromString(next, measurer.value());
             } else if (s == "--input") {

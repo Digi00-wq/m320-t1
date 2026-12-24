@@ -20,12 +20,19 @@ UulAirfoil Optimizer::mutateAirfoil(const UulAirfoil& airfoil) {
         double magnitude = Optimizer::perturb_magnitude(rng);
         double stddev = Optimizer::perturb_stddev(rng);
         double mean = Optimizer::perturb_mean(rng);
-        uint64_t location = Optimizer::perturb_location(rng);
+        bool location = Optimizer::perturb_location(rng);
+        bool type = Optimizer::perturb_type(rng);
 
-        decltype(airfoil.upper)& ul = location == 0 ? mutated.upper : mutated.lower;
+        decltype(airfoil.upper)& ul = location ? mutated.upper : mutated.lower;
 
         for (uint64_t i = 0; i < ul.size(); i++) {
-            ul[i] *= 1 + (gaussianFunction(i, mean, stddev) * magnitude);
+            if (type) {
+                // Multiplicative type
+                ul[i] *= 1 + (gaussianFunction(i, mean, stddev) * magnitude);
+            } else {
+                // Additive type
+                ul[i] += gaussianFunction(i, mean, stddev) * magnitude;
+            }
         }
     }
 

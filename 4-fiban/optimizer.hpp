@@ -12,13 +12,15 @@ using FitnessFunctionType = decltype(&fitnessFunction);
 
 using UniformDistr = std::uniform_real_distribution<double>;
 using GaussianDistr = std::normal_distribution<double>;
+using BernoulliDistr = std::bernoulli_distribution;
 
 class Optimizer {
     UniformDistr n_perturb{1, 4};
     GaussianDistr perturb_magnitude{0, 0.2};
     UniformDistr perturb_stddev{1, 128};
     UniformDistr perturb_mean{1, 128};
-    UniformDistr perturb_location{0.5, 1.5};
+    BernoulliDistr perturb_location{0.5};
+    BernoulliDistr perturb_type{0.5};
 
     uint64_t population_size;
     FitnessFunctionType fitness_function;

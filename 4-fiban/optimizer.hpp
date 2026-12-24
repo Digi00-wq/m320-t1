@@ -1,47 +1,50 @@
 #pragma once
 
+#include "airfoil.hpp"
 #include "fitness_function.hpp"
 #include <random>
+#include <set>
 #include <utility>
 
 namespace afo {
 
-using fitnessFunctionType = decltype(&fitnessFunction);
+using FitnessFunctionType = decltype(&fitnessFunction);
 
-class GaussianDistr {
-  public:
-    double mean;
-    double stddev;
-
-    double sample(std::mt19937_64& rng);
-};
-
-class UniformDistr {
-  public:
-    // inclusive
-    double min;
-    double max;
-    double sample(std::mt19937_64& rng);
-};
+using UniformDistr = std::uniform_real_distribution<double>;
+using GaussianDistr = std::normal_distribution<double>;
 
 class Optimizer {
-    static constexpr GaussianDistr n_perturb{.mean = 2, .stddev = 2};
-    static constexpr GaussianDistr perturb_magnitude{.mean = 1, .stddev = 0.5};
-    static constexpr UniformDistr perturb_radius{.min = 1, .max = 128};
+    UniformDistr n_perturb{1, 4};
+    GaussianDistr perturb_magnitude{0, 0.2};
+    UniformDistr perturb_stddev{1, 128};
+    UniformDistr perturb_mean{1, 128};
+    UniformDistr perturb_location{0.5, 1.5};
 
     uint64_t population_size;
-    fitnessFunctionType fitness_function;
+    FitnessFunctionType fitness_function;
     Measurer& measurer;
 
+    // sorted by fitness ascending
+    std::set<std::pair<double, UulAirfoil>> genomes;
+
+    std::mt19937_64 rng;
+
+    UulAirfoil mutateAirfoil(const UulAirfoil& airfoil);
+
   public:
-    Optimizer(uint64_t _population_size, uint64_t _num_generations,
-              fitnessFunctionType _fitness_function, Measurer& _measurer)
+    Optimizer(uint64_t _population_size, FitnessFunctionType _fitness_function, Measurer& _measurer)
         : population_size(_population_size), fitness_function(_fitness_function),
-          measurer(_measurer) {}
+          measurer(_measurer) {
+
+        std::random_device hw_rand;
+        rng = std::mt19937_64(hw_rand());
+
+        // TODO: initialize the population
+    }
 
     void nextGeneration();
 
-    std::pair<const UulAirfoil&, double> currentBest();
+    const std::pair<double, UulAirfoil>& currentBest() const;
 };
 
 } // namespace afo

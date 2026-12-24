@@ -1,0 +1,44 @@
+#pragma once
+
+#include "airfoil.hpp"
+#include <absl/strings/string_view.h>
+#include <optional>
+
+namespace afo {
+
+enum class MeasurerType { XFOIL, NEURALFOIL, HYBRID };
+
+bool measurerTypeFromString(absl::string_view str, MeasurerType& out);
+
+struct MeasureResult {
+    double cl, cd, cm, conf;
+};
+
+class Measurer {
+  public:
+    virtual ~Measurer() = 0;
+
+    // alpha = angle of attack
+    // re = Reynolds number
+    // tu = turbulence
+    // These terms are standard in aerodynamics, so they are not spelled out.
+    virtual std::optional<MeasureResult> measure(const SeligAirfoil& airfoil, double alpha,
+                                                 double re, double tu) = 0;
+};
+
+class NeuralFoilMeasurer : public Measurer {
+    std::optional<MeasureResult> measure(const SeligAirfoil& airfoil, double alpha, double re,
+                                         double tu) override;
+};
+
+class XFoilMeasurer : public Measurer {
+    std::optional<MeasureResult> measure(const SeligAirfoil& airfoil, double alpha, double re,
+                                         double tu) override;
+};
+
+class HybridMeasurer : public Measurer {
+    std::optional<MeasureResult> measure(const SeligAirfoil& airfoil, double alpha, double re,
+                                         double tu) override;
+};
+
+} // namespace afo

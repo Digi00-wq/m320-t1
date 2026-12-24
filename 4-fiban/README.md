@@ -8,8 +8,51 @@
 
 * NeuralFoil: fast and accurate
 * XFOIL: slow and accurate
-* optionally,  CFD: extremely slow and more accurate
+* Hybrid: combine the above along with existing airfoil data.
 
 ## Fitness function
 
 Fitness functions are injected at link time into the binary using `LD_PRELOAD`.
+
+> Note: I am pretty sure linker symbol injection is not nearly as simple on windows. WSL recommended.
+
+## Compilation & Usage
+
+### compile the binary `airfoil_optimizer.out`
+
+In `4-fiban`, run:
+
+```bash
+c++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -O2  *.cpp -o airfoil_optimizer.out
+```
+
+### To compile a fitness function
+
+Compile a fitness function into a shared library with a single function defined.
+
+Example:
+
+```cpp
+
+namespace afo{
+
+double fitnessFunction(...){
+    return 1.0;
+}
+
+} // namespace afo
+
+```
+
+This example can be compiled with:
+
+```bash
+c++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -O2 -shared fitness_function.cpp -o fitness_funciton.so
+```
+
+### Run the optimizer
+
+```bash
+
+LD_PRELOAD=fitness_function.so airfoil_optimizer.out --target-fitness 100
+```

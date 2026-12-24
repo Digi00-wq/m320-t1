@@ -22,7 +22,7 @@ class Measurer {
     // alpha = angle of attack
     // re = Reynolds number
     // tu = turbulence
-    // These terms are standard in aerodynamics, so they are not spelled out.
+    // These are standard terms in aerodynamics, so they are not spelled out.
     virtual std::optional<MeasureResult> measure(const SeligAirfoil& airfoil, double alpha,
                                                  double re, double tu) = 0;
 };

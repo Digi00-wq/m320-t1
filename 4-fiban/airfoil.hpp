@@ -10,7 +10,7 @@ namespace afo {
 
 enum class AirfoilType { UUL, SELIG };
 
-// return false in failure
+// return false on failure
 bool airfoilTypeFromString(absl::string_view str, AirfoilType& out);
 
 class Airfoil {

@@ -95,7 +95,7 @@ void Optimizer::nextGeneration() {
 
         uint64_t max_fitness_idx = 0;
         double max_fitness = mutations[0].fitness;
-        for (uint64_t i = 1; i < candidates.size(); i++) {
+        for (uint64_t i = 1; i < mutations.size(); i++) {
             if (mutations[i].fitness > max_fitness) {
                 max_fitness = mutations[i].fitness;
                 max_fitness_idx = i;

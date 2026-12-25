@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 
 namespace afo {
 
@@ -59,12 +60,17 @@ Optimizer::Optimizer(uint64_t _n_candidates, uint64_t _n_mutations,
         if (!file_contents)
             continue;
 
-        UulAirfoil airfoil = SeligAirfoil(*file_contents).toUulAirfoil();
+        std::optional<SeligAirfoil> selig = SeligAirfoil::deserialize(*file_contents);
 
-        if (!airfoil.isValid())
+        if (!selig)
             continue;
 
-        candidates.emplace_back(fitness_function(airfoil, measurer), airfoil);
+        std::optional<UulAirfoil> uul = selig->toUulAirfoil();
+
+        if (!uul)
+            continue;
+
+        candidates.emplace_back(fitness_function(*uul, measurer), *uul);
     }
 
     // Sort descending

@@ -10,8 +10,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BINARY_DIR STREQUAL CMAKE_SOURCE_DIR)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
+        ${CMAKE_BINARY_DIR}/compile_commands.json
+        ${CMAKE_SOURCE_DIR}/compile_commands.json
+    )
+endif()
 
 find_package(absl REQUIRED)
+find_package(onnxruntime REQUIRED)
 
 add_executable(airfoil_optimizer
     main.cpp
@@ -36,8 +43,10 @@ target_compile_options(airfoil_optimizer PRIVATE
 
 target_link_libraries(airfoil_optimizer PRIVATE
     absl::btree
+    absl::span
     absl::status
     absl::statusor
     absl::strings
+    onnxruntime::onnxruntime
 )
 # END AI

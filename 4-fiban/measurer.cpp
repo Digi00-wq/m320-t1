@@ -1,4 +1,13 @@
 #include "measurer.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <onnxruntime_c_api.h>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace afo {
 
@@ -16,7 +25,10 @@ bool measurerTypeFromString(absl::string_view str, MeasurerType& out) {
 
 std::unique_ptr<Measurer> Measurer::create(MeasurerType type) {
     if (type == MeasurerType::NEURALFOIL) {
-        return std::make_unique<NeuralFoilMeasurer>();
+        // START AI (Google Antigravity)
+        return std::make_unique<NeuralFoilMeasurer>(NeuralFoilModelSize::XXLARGE,
+                                                    NeuralFoilBackend::AUTO);
+        // END AI
     } /* else if (type == MeasurerType::XFOIL) {
          return std::make_unique<XFoilMeasurer>();
      } else if (type == MeasurerType::HYBRID) {
@@ -25,7 +37,384 @@ std::unique_ptr<Measurer> Measurer::create(MeasurerType type) {
     return nullptr;
 }
 
+// START AI (Google Antigravity)
+static const char* modelSizeName(NeuralFoilModelSize size) {
+    switch (size) {
+    case NeuralFoilModelSize::XXSMALL:
+        return "xxsmall";
+    case NeuralFoilModelSize::XSMALL:
+        return "xsmall";
+    case NeuralFoilModelSize::SMALL:
+        return "small";
+    case NeuralFoilModelSize::MEDIUM:
+        return "medium";
+    case NeuralFoilModelSize::LARGE:
+        return "large";
+    case NeuralFoilModelSize::XLARGE:
+        return "xlarge";
+    case NeuralFoilModelSize::XXLARGE:
+        return "xxlarge";
+    case NeuralFoilModelSize::XXXLARGE:
+        return "xxxlarge";
+    }
+    return "xxlarge";
+}
+
+bool neuralFoilModelSizeFromString(absl::string_view str, NeuralFoilModelSize& out) {
+    if (str == "xxsmall")
+        out = NeuralFoilModelSize::XXSMALL;
+    else if (str == "xsmall")
+        out = NeuralFoilModelSize::XSMALL;
+    else if (str == "small")
+        out = NeuralFoilModelSize::SMALL;
+    else if (str == "medium")
+        out = NeuralFoilModelSize::MEDIUM;
+    else if (str == "large")
+        out = NeuralFoilModelSize::LARGE;
+    else if (str == "xlarge")
+        out = NeuralFoilModelSize::XLARGE;
+    else if (str == "xxlarge")
+        out = NeuralFoilModelSize::XXLARGE;
+    else if (str == "xxxlarge")
+        out = NeuralFoilModelSize::XXXLARGE;
+    else
+        return false;
+    return true;
+}
+
+bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out) {
+    if (str == "auto")
+        out = NeuralFoilBackend::AUTO;
+    else if (str == "cuda")
+        out = NeuralFoilBackend::CUDA;
+    else if (str == "cpu")
+        out = NeuralFoilBackend::CPU;
+    else
+        return false;
+    return true;
+}
+
+NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend,
+                                       absl::string_view models_dir) {
+    api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+    if (!api)
+        return;
+
+    OrtStatus* status = api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "airfoil_optimizer", &env);
+    if (status) {
+        api->ReleaseStatus(status);
+        env = nullptr;
+        return;
+    }
+
+    status = api->CreateSessionOptions(&session_options);
+    if (status) {
+        api->ReleaseStatus(status);
+        session_options = nullptr;
+        return;
+    }
+
+    status = api->SetSessionGraphOptimizationLevel(session_options, ORT_ENABLE_ALL);
+    if (status) {
+        api->ReleaseStatus(status);
+    }
+
+    if (backend == NeuralFoilBackend::AUTO || backend == NeuralFoilBackend::CUDA) {
+        OrtCUDAProviderOptionsV2* cuda_opts = nullptr;
+        status = api->CreateCUDAProviderOptions(&cuda_opts);
+        if (!status) {
+            status = api->SessionOptionsAppendExecutionProvider_CUDA_V2(session_options, cuda_opts);
+            api->ReleaseCUDAProviderOptions(cuda_opts);
+        }
+        if (!status) {
+            using_cuda = true;
+        } else {
+            api->ReleaseStatus(status);
+            if (backend == NeuralFoilBackend::CUDA)
+                return;
+        }
+    }
+
+    std::string model_path = std::string(models_dir) + "/" + modelSizeName(model_size) + ".onnx";
+    status = api->CreateSession(env, model_path.c_str(), session_options, &session);
+    if (status) {
+        api->ReleaseStatus(status);
+        session = nullptr;
+        return;
+    }
+
+    status = api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory_info);
+    if (status) {
+        api->ReleaseStatus(status);
+        api->ReleaseSession(session);
+        session = nullptr;
+        memory_info = nullptr;
+    }
+}
+
+NeuralFoilMeasurer::~NeuralFoilMeasurer() {
+    if (!api)
+        return;
+    if (memory_info)
+        api->ReleaseMemoryInfo(memory_info);
+    if (session)
+        api->ReleaseSession(session);
+    if (session_options)
+        api->ReleaseSessionOptions(session_options);
+    if (env)
+        api->ReleaseEnv(env);
+}
+// END AI
+
 bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
-                                 absl::Span<MeasureResult> output) {}
+                                 absl::Span<MeasureResult> output) {
+    // START AI (Google Antigravity)
+    if (!session || inputs.size() != output.size())
+        return false;
+
+    if (inputs.empty())
+        return true;
+
+    for (MeasureResult& res : output) {
+        res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
+    }
+
+    auto solveLeastSquares = [](std::vector<double> a, std::vector<double> b, size_t m, size_t n,
+                                double* x_out) {
+        for (size_t k = 0; k < n; k++) {
+            double norm_sq = 0.0;
+            for (size_t i = k; i < m; i++) {
+                double v = a[k * m + i];
+                norm_sq += v * v;
+            }
+            double norm = std::sqrt(norm_sq);
+            if (norm < 1e-15)
+                continue;
+
+            double x0 = a[k * m + k];
+            double alpha = (x0 >= 0.0) ? -norm : norm;
+            double v0 = x0 - alpha;
+
+            a[k * m + k] = 1.0;
+            double v_norm_sq = 1.0;
+            for (size_t i = k + 1; i < m; i++) {
+                a[k * m + i] /= v0;
+                v_norm_sq += a[k * m + i] * a[k * m + i];
+            }
+            double beta = 2.0 / v_norm_sq;
+
+            for (size_t j = k + 1; j < n; j++) {
+                double dot = 0.0;
+                for (size_t i = k; i < m; i++)
+                    dot += a[k * m + i] * a[j * m + i];
+                double scale = beta * dot;
+                for (size_t i = k; i < m; i++)
+                    a[j * m + i] -= scale * a[k * m + i];
+            }
+
+            double dot_b = 0.0;
+            for (size_t i = k; i < m; i++)
+                dot_b += a[k * m + i] * b[i];
+            double scale_b = beta * dot_b;
+            for (size_t i = k; i < m; i++)
+                b[i] -= scale_b * a[k * m + i];
+
+            a[k * m + k] = alpha;
+        }
+
+        for (size_t k = n; k-- > 0;) {
+            double rhs = b[k];
+            for (size_t j = k + 1; j < n; j++)
+                rhs -= a[j * m + k] * x_out[j];
+            double diag = a[k * m + k];
+            x_out[k] = (std::abs(diag) > 1e-12) ? (rhs / diag) : 0.0;
+        }
+    };
+
+    constexpr std::array<double, 8> binom = {1.0, 7.0, 21.0, 35.0, 35.0, 21.0, 7.0, 1.0};
+    constexpr size_t n_features = 25;
+
+    std::vector<float> batch_features;
+    batch_features.reserve(inputs.size() * n_features);
+    std::vector<size_t> valid_indices;
+    valid_indices.reserve(inputs.size());
+    std::vector<std::pair<double, double>> qc_shifts;
+    qc_shifts.reserve(inputs.size());
+
+    for (size_t idx = 0; idx < inputs.size(); idx++) {
+        const MeasureInput& in = inputs[idx];
+        const std::vector<Point>& pts = in.airfoil.points;
+        const size_t m = pts.size();
+
+        if (m < 18 || !std::isfinite(in.alpha) || !std::isfinite(in.re) || in.re <= 0.0 ||
+            !std::isfinite(in.tu))
+            continue;
+
+        bool coords_ok = true;
+        for (const Point& p : pts) {
+            if (!std::isfinite(p.real()) || !std::isfinite(p.imag())) {
+                coords_ok = false;
+                break;
+            }
+        }
+        if (!coords_ok)
+            continue;
+
+        // Normalize coordinates (matching AeroSandbox Airfoil.normalize)
+        Point te = 0.5 * (pts.front() + pts.back());
+        size_t le_dist_idx = 0;
+        double max_dist_sq = std::norm(pts[0] - te);
+        for (size_t i = 1; i < m; i++) {
+            double d2 = std::norm(pts[i] - te);
+            if (d2 > max_dist_sq) {
+                max_dist_sq = d2;
+                le_dist_idx = i;
+            }
+        }
+        double chord_len = std::sqrt(max_dist_sq);
+        if (chord_len <= 1e-12)
+            continue;
+
+        double scale = 1.0 / chord_len;
+        Point le_orig = pts[le_dist_idx];
+        double x_trans = -le_orig.real();
+        double y_trans = -le_orig.imag();
+        Point te_scaled = (te - le_orig) * scale;
+        double rot_rad = -std::atan2(te_scaled.imag(), te_scaled.real());
+        Point rot = std::polar(1.0, rot_rad);
+
+        std::vector<Point> norm_pts(m);
+        size_t le_idx = 0;
+        for (size_t i = 0; i < m; i++) {
+            norm_pts[i] = (pts[i] - le_orig) * scale * rot;
+            if (norm_pts[i].real() < norm_pts[le_idx].real())
+                le_idx = i;
+        }
+
+        // Fit Kulfan CST parameters via least squares (8 lower, 8 upper, LE weight, TE thickness)
+        std::vector<double> a(m * 18, 0.0);
+        std::vector<double> b(m, 0.0);
+        for (size_t r = 0; r < m; r++) {
+            double x = norm_pts[r].real();
+            double y = norm_pts[r].imag();
+            double omx = 1.0 - x;
+            double c_val = std::sqrt(std::max(x, 0.0)) * omx;
+            bool is_upper = (r <= le_idx);
+
+            std::array<double, 8> xp;
+            std::array<double, 8> omxp;
+            xp[0] = 1.0;
+            omxp[0] = 1.0;
+            for (size_t j = 1; j < 8; j++) {
+                xp[j] = xp[j - 1] * x;
+                omxp[j] = omxp[j - 1] * omx;
+            }
+
+            size_t col_offset = is_upper ? 8 : 0;
+            for (size_t j = 0; j < 8; j++) {
+                a[(col_offset + j) * m + r] = c_val * binom[j] * xp[j] * omxp[7 - j];
+            }
+            a[16 * m + r] = x * std::pow(std::max(omx, 0.0), 8.5);
+            a[17 * m + r] = is_upper ? (0.5 * x) : (-0.5 * x);
+            b[r] = y;
+        }
+
+        std::array<double, 18> w{};
+        solveLeastSquares(a, b, m, 18, w.data());
+        if (w[17] < 0.0) {
+            solveLeastSquares(a, b, m, 17, w.data());
+            w[17] = 0.0;
+        }
+
+        double delta_alpha_deg = rot_rad * (180.0 / std::numbers::pi);
+        double alpha_eff_rad = (in.alpha + delta_alpha_deg) * (std::numbers::pi / 180.0);
+        double cos_a = std::cos(alpha_eff_rad);
+        double re_eff = in.re / scale;
+        double n_crit = (in.tu > 0.0) ? std::clamp(-8.43 - 2.4 * std::log(in.tu), 1.0, 14.0) : 14.0;
+
+        std::array<float, n_features> feat{};
+        for (size_t j = 0; j < 8; j++) {
+            feat[j] = static_cast<float>(w[8 + j]); // upper weights
+            feat[8 + j] = static_cast<float>(w[j]); // lower weights
+        }
+        feat[16] = static_cast<float>(w[16]);        // leading_edge_weight
+        feat[17] = static_cast<float>(w[17] * 50.0); // TE_thickness * 50
+        feat[18] = static_cast<float>(std::sin(2.0 * alpha_eff_rad));
+        feat[19] = static_cast<float>(cos_a);
+        feat[20] = static_cast<float>(1.0 - cos_a * cos_a);
+        feat[21] = static_cast<float>((std::log(re_eff) - 12.5) / 3.5);
+        feat[22] = static_cast<float>((n_crit - 9.0) / 4.5);
+        feat[23] = 1.0f; // xtr_upper
+        feat[24] = 1.0f; // xtr_lower
+
+        bool feat_ok = true;
+        for (float f : feat) {
+            if (!std::isfinite(f)) {
+                feat_ok = false;
+                break;
+            }
+        }
+        if (!feat_ok)
+            continue;
+
+        double x_trans_qc = -x_trans + 0.25 * ((1.0 / scale) * std::cos(rot_rad)) - 0.25;
+        double y_trans_qc = -y_trans + 0.25 * ((1.0 / scale) * std::sin(-rot_rad));
+
+        batch_features.insert(batch_features.end(), feat.begin(), feat.end());
+        valid_indices.push_back(idx);
+        qc_shifts.emplace_back(x_trans_qc, y_trans_qc);
+    }
+
+    if (valid_indices.empty())
+        return true;
+
+    const int64_t batch_size = static_cast<int64_t>(valid_indices.size());
+    const int64_t input_shape[2] = {batch_size, static_cast<int64_t>(n_features)};
+
+    OrtValue* input_tensor = nullptr;
+    OrtStatus* status = api->CreateTensorWithDataAsOrtValue(
+        memory_info, batch_features.data(), batch_features.size() * sizeof(float), input_shape, 2,
+        ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input_tensor);
+    if (status) {
+        api->ReleaseStatus(status);
+        return false;
+    }
+
+    const char* input_names[] = {"input"};
+    const char* output_names[] = {"output"};
+    OrtValue* output_tensor = nullptr;
+
+    status =
+        api->Run(session, nullptr, input_names, &input_tensor, 1, output_names, 1, &output_tensor);
+    api->ReleaseValue(input_tensor);
+    if (status) {
+        api->ReleaseStatus(status);
+        return false;
+    }
+
+    float* out_data = nullptr;
+    status = api->GetTensorMutableData(output_tensor, reinterpret_cast<void**>(&out_data));
+    if (status || !out_data) {
+        if (status)
+            api->ReleaseStatus(status);
+        api->ReleaseValue(output_tensor);
+        return false;
+    }
+
+    for (size_t k = 0; k < valid_indices.size(); k++) {
+        double conf = static_cast<double>(out_data[4 * k + 0]);
+        double cl = static_cast<double>(out_data[4 * k + 1]);
+        double cd = static_cast<double>(out_data[4 * k + 2]);
+        double cm = static_cast<double>(out_data[4 * k + 3]) - cl * qc_shifts[k].first +
+                    cd * qc_shifts[k].second;
+        bool ok =
+            std::isfinite(cl) && std::isfinite(cd) && std::isfinite(cm) && std::isfinite(conf);
+        output[valid_indices[k]] = MeasureResult{cl, cd, cm, conf, ok};
+    }
+
+    api->ReleaseValue(output_tensor);
+    return true;
+    // END AI
+}
 
 } // namespace afo

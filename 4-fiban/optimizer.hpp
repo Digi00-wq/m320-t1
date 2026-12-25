@@ -2,8 +2,8 @@
 
 #include "airfoil.hpp"
 #include "fitness_function.hpp"
+#include <absl/container/btree_set.h>
 #include <random>
-#include <set>
 #include <utility>
 
 namespace afo {
@@ -13,6 +13,11 @@ using FitnessFunctionType = decltype(&fitnessFunction);
 using UniformDistr = std::uniform_real_distribution<double>;
 using GaussianDistr = std::normal_distribution<double>;
 using BernoulliDistr = std::bernoulli_distribution;
+
+static bool compareAirfoilFitnessPair(const std::pair<double, UulAirfoil>& a,
+                                      const std::pair<double, UulAirfoil> b) {
+    return a.first > b.first;
+}
 
 class Optimizer {
     UniformDistr n_perturb{1, 4};
@@ -27,7 +32,8 @@ class Optimizer {
     Measurer& measurer;
 
     // sorted by fitness ascending
-    std::set<std::pair<double, UulAirfoil>> genomes;
+    absl::btree_multiset<std::pair<double, UulAirfoil>, decltype(&compareAirfoilFitnessPair)>
+        genomes{compareAirfoilFitnessPair};
 
     std::mt19937_64 rng;
 

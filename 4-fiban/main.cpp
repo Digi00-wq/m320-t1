@@ -24,9 +24,10 @@ int main(int argc, char** argv) {
 
     // TODO: error handling
 
-    std::optional<uint64_t> population_size = 256;
-    std::optional<uint64_t> n_generations = 5000;
-    std::optional<MeasurerType> measurer = MeasurerType::HYBRID;
+    std::optional<uint64_t> n_candidates = 64;
+    std::optional<uint64_t> n_mutations = 10;
+    std::optional<uint64_t> n_generations = 1000;
+    std::optional<MeasurerType> measurer_type = MeasurerType::HYBRID;
     std::optional<OperationType> operation;
     std::optional<absl::string_view> input_file;
     std::optional<AirfoilType> input_type;
@@ -46,20 +47,28 @@ int main(int argc, char** argv) {
         else if (i < args.size() - 1) {
             i++;
             absl::string_view next = args[i];
-            if (s == "--population-size") {
-                std::from_chars(next.begin(), next.end(), population_size.value());
-            } else if (s == "--num-generations") {
-                std::from_chars(next.begin(), next.end(), n_generations.value());
+            if (s == "--n-candidates") {
+                uint64_t tmp;
+                if (std::from_chars(next.begin(), next.end(), tmp).ec != std::errc{})
+                    n_candidates = tmp;
+            } else if (s == "--n-mutations") {
+                uint64_t tmp;
+                if (std::from_chars(next.begin(), next.end(), tmp).ec != std::errc{})
+                    n_mutations = tmp;
+            } else if (s == "--n-generations") {
+                uint64_t tmp;
+                if (std::from_chars(next.begin(), next.end(), tmp).ec != std::errc{})
+                    n_generations = tmp;
             } else if (s == "--measurer") {
-                MeasurerType t;
-                if (measurerTypeFromString(next, t))
-                    measurer.emplace(t);
+                MeasurerType tmp;
+                if (measurerTypeFromString(next, tmp))
+                    measurer_type.emplace(tmp);
             } else if (s == "--input") {
                 input_file = next;
             } else if (s == "--input-type") {
-                AirfoilType t;
-                if (airfoilTypeFromString(next, t))
-                    input_type.emplace(t);
+                AirfoilType tmp;
+                if (airfoilTypeFromString(next, tmp))
+                    input_type.emplace(tmp);
             } else if (s == "--output") {
                 output_file = next;
             } else {
@@ -80,7 +89,18 @@ int main(int argc, char** argv) {
 
         writeFileContents(*output_file, output);
     } else if (operation == OperationType::OPTIMIZE) {
-        std::cout << "123" << std::endl;
+        std::unique_ptr<Measurer> measurer = Measurer::create(*measurer_type);
+
+        Optimizer optimizer(*n_candidates, *n_mutations, fitnessFunction, *measurer);
+
+        for (uint64_t i = 0; i < *n_generations; i++) {
+            optimizer.nextGeneration();
+
+            std::cout << "best fitness: " << optimizer.currentBest().fitness << std::endl;
+        }
+
+        writeFileContents(*output_file, optimizer.currentBest().airfoil.serialize());
+
     } else if (operation == OperationType::DISPLAY) {
         std::string input = *readFileContents(*input_file);
 

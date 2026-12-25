@@ -33,6 +33,7 @@ class UulAirfoil : public Airfoil {
     std::array<double, n_points> upper;
     std::array<double, n_points> lower;
 
+    inline UulAirfoil() {};
     UulAirfoil(const std::string& serialized);
 
     // Trailing edge -> upper surface -> lower surface -> trailing edge
@@ -49,6 +50,7 @@ class SeligAirfoil : public Airfoil {
   public:
     std::vector<Point> points;
 
+    inline SeligAirfoil() {};
     SeligAirfoil(const std::string& serialized);
 
     UulAirfoil toUulAirfoil() const;

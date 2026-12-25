@@ -1,6 +1,8 @@
 #include "airfoil.hpp"
+#include "display.hpp"
 #include "measurer.hpp"
 #include "optimizer.hpp"
+#include "point.hpp"
 #include <absl/status/status.h>
 #include <absl/status/statusor.h>
 #include <absl/strings/string_view.h>
@@ -12,7 +14,7 @@
 
 using namespace afo;
 
-enum class OperationType { OPTIMIZE, FITNESS, CONVERT };
+enum class OperationType { OPTIMIZE, FITNESS, CONVERT, DISPLAY };
 
 static absl::StatusOr<std::string> readFileContents(absl::string_view path) {
     std::ifstream file{std::string(path), std::ios::binary};
@@ -63,8 +65,11 @@ int main(int argc, char** argv) {
             operation = OperationType::FITNESS;
         else if (s == "convert")
             operation = OperationType::CONVERT;
+        else if (s == "display")
+            operation = OperationType::DISPLAY;
         else if (i < args.size() - 1) {
-            absl::string_view next = args[i + 1];
+            i++;
+            absl::string_view next = args[i];
             if (s == "--population-size") {
                 std::from_chars(next.begin(), next.end(), population_size.value());
             } else if (s == "--num-generations") {
@@ -81,6 +86,8 @@ int main(int argc, char** argv) {
                     input_type.emplace(t);
             } else if (s == "--output") {
                 output_file = next;
+            } else {
+                i--;
             }
         }
     }
@@ -96,9 +103,19 @@ int main(int argc, char** argv) {
         }
 
         writeFileContents(*output_file, output);
-    }
-
-    if (operation == OperationType::OPTIMIZE) {
+    } else if (operation == OperationType::OPTIMIZE) {
         std::cout << "123" << std::endl;
+    } else if (operation == OperationType::DISPLAY) {
+        std::string input = *readFileContents(*input_file);
+
+        UulAirfoil airfoil;
+
+        if (input_type == AirfoilType::SELIG) {
+            airfoil = SeligAirfoil(input).toUulAirfoil();
+        } else {
+            airfoil = UulAirfoil(input);
+        }
+
+        std::cout << airfoilAsciiString(airfoil) << std::endl;
     }
 }

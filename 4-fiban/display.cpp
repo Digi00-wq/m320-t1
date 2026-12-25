@@ -2,7 +2,6 @@
 #include "airfoil.hpp"
 #include <algorithm>
 #include <cfloat>
-#include <iostream>
 
 namespace afo {
 
@@ -16,8 +15,6 @@ std::string airfoilAsciiString(UulAirfoil airfoil) {
     for (double p : airfoil.upper) {
         max = std::max(max, p);
     }
-
-    std::cout << min << ' ' << max << std::endl;
 
     std::string s;
 
@@ -51,13 +48,12 @@ std::string airfoilAsciiString(UulAirfoil airfoil) {
                 if (inside)
                     c = '#';
                 else
-                    c = '-';
+                    c = ' ';
             }
 
             s += c;
         }
         s += '\n';
-        std::cout << y << std::endl;
     }
 
     return s;

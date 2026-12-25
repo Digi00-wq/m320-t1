@@ -7,7 +7,7 @@ bool measurerTypeFromString(absl::string_view str, MeasurerType& out) {
         out = MeasurerType::XFOIL;
     else if (str == "neuralfoil")
         out = MeasurerType::NEURALFOIL;
-    else if (str == "neuuralfoil-with-wind-tunnel")
+    else if (str == "neuralfoil-with-wind-tunnel")
         out = MeasurerType::HYBRID;
     else
         return false;

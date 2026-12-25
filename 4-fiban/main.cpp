@@ -1,5 +1,6 @@
 #include "airfoil.hpp"
 #include "display.hpp"
+#include "files.hpp"
 #include "measurer.hpp"
 #include "optimizer.hpp"
 #include "point.hpp"
@@ -8,36 +9,11 @@
 #include <absl/strings/string_view.h>
 #include <charconv>
 #include <cstddef>
-#include <fstream>
-#include <ios>
 #include <iostream>
 
 using namespace afo;
 
 enum class OperationType { OPTIMIZE, FITNESS, CONVERT, DISPLAY };
-
-static absl::StatusOr<std::string> readFileContents(absl::string_view path) {
-    std::ifstream file{std::string(path), std::ios::binary};
-
-    if (!file.good())
-        return absl::InternalError("File read failed");
-
-    std::ostringstream ss;
-    ss << file.rdbuf();
-
-    return ss.str();
-}
-
-absl::Status writeFileContents(absl::string_view path, absl::string_view contents) {
-    std::ofstream file{std::string(path), std::ios::binary};
-
-    file.write(contents.data(), contents.size());
-
-    if (file.good())
-        return absl::OkStatus();
-
-    return absl::InternalError("File write failed");
-}
 
 int main(int argc, char** argv) {
     std::vector<absl::string_view> args(argc - 1);

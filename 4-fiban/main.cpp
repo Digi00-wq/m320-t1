@@ -79,15 +79,21 @@ int main(int argc, char** argv) {
 
     if (operation == OperationType::CONVERT) {
         std::string input = *readFileContents(input_file.value());
-        std::string output;
+        std::optional<std::string> output;
 
         if (*input_type == AirfoilType::UUL) {
-            output = UulAirfoil(input).toSeligAirfoil().serialize();
+            if (std::optional<UulAirfoil> uul = UulAirfoil::deserialize(input)) {
+                if (std::optional<SeligAirfoil> selig = uul->toSeligAirfoil())
+                    output = selig->serialize();
+            }
         } else {
-            output = SeligAirfoil(input).toUulAirfoil().serialize();
+            if (std::optional<SeligAirfoil> selig = SeligAirfoil::deserialize(input)) {
+                if (std::optional<UulAirfoil> uul = selig->toUulAirfoil())
+                    output = uul->serialize();
+            }
         }
 
-        writeFileContents(*output_file, output);
+        writeFileContents(*output_file, *output);
     } else if (operation == OperationType::OPTIMIZE) {
         std::unique_ptr<Measurer> measurer = Measurer::create(*measurer_type);
 
@@ -104,14 +110,15 @@ int main(int argc, char** argv) {
     } else if (operation == OperationType::DISPLAY) {
         std::string input = *readFileContents(*input_file);
 
-        UulAirfoil airfoil;
+        std::optional<UulAirfoil> airfoil;
 
         if (input_type == AirfoilType::SELIG) {
-            airfoil = SeligAirfoil(input).toUulAirfoil();
+            std::optional<SeligAirfoil> selig = SeligAirfoil::deserialize(input);
+            airfoil = selig->toUulAirfoil();
         } else {
-            airfoil = UulAirfoil(input);
+            airfoil = UulAirfoil::deserialize(input);
         }
 
-        std::cout << airfoilAsciiString(airfoil) << std::endl;
+        std::cout << airfoilAsciiString(*airfoil) << std::endl;
     }
 }

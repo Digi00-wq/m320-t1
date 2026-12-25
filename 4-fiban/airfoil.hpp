@@ -33,8 +33,9 @@ class UulAirfoil : public Airfoil {
     std::array<double, n_points> upper;
     std::array<double, n_points> lower;
 
+    static std::optional<UulAirfoil> deserialize(absl::string_view serialized);
+
     inline UulAirfoil() {};
-    UulAirfoil(const std::string& serialized);
 
     // Trailing edge -> upper surface -> lower surface -> trailing edge
     const double* upperToLowerIdxPtr(uint64_t upper_to_lower_idx) const;
@@ -47,7 +48,7 @@ class UulAirfoil : public Airfoil {
 
     bool isValid() const;
 
-    SeligAirfoil toSeligAirfoil() const;
+    std::optional<SeligAirfoil> toSeligAirfoil() const;
     std::string serialize() const override;
 };
 
@@ -55,10 +56,11 @@ class SeligAirfoil : public Airfoil {
   public:
     std::vector<Point> points;
 
-    inline SeligAirfoil() {};
-    SeligAirfoil(const std::string& serialized);
+    static std::optional<SeligAirfoil> deserialize(absl::string_view serialized);
 
-    UulAirfoil toUulAirfoil() const;
+    inline SeligAirfoil() {};
+
+    std::optional<UulAirfoil> toUulAirfoil() const;
     std::string serialize() const override;
 };
 

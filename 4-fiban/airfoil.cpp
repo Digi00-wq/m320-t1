@@ -69,8 +69,6 @@ std::optional<Point> UulAirfoil::interpolateUpperToLower(double idx) const {
     // END AI
 }
 
-void UulAirfoil::canonicalize() {}
-
 std::string UulAirfoil::serialize() const {
     std::string out;
 

@@ -69,6 +69,94 @@ std::optional<Point> UulAirfoil::interpolateUpperToLower(double idx) const {
     // END AI
 }
 
+bool UulAirfoil::canonicalize() {
+    // START AI (Google Antigravity)
+    for (uint64_t i = 0; i < n_points; i++) {
+        if (!std::isfinite(upper[i]) || !std::isfinite(lower[i]))
+            return false;
+    }
+
+    double le_y = 0.5 * (upper[0] + lower[0]);
+    double te_y = 0.5 * (upper[n_points - 1] + lower[n_points - 1]);
+
+    if (le_y == 0.0 && te_y == 0.0)
+        return true;
+
+    Point le(0.0, le_y);
+    Point te(1.0, te_y);
+    Point chord = te - le;
+
+    // Rotate and scale every point so le -> (0, 0) and te -> (1, 0)
+    std::array<Point, n_points> rot_upper;
+    std::array<Point, n_points> rot_lower;
+    for (uint64_t i = 0; i < n_points; i++) {
+        double x = static_cast<double>(i) / (n_points - 1);
+        rot_upper[i] = (Point(x, upper[i]) - le) / chord;
+        rot_lower[i] = (Point(x, lower[i]) - le) / chord;
+    }
+
+    // Fail if either rotated surface folds back in x (cannot be represented as y(x))
+    for (size_t i = 0; i + 1 < n_points; i++) {
+        if (rot_upper[i + 1].real() <= rot_upper[i].real() ||
+            rot_lower[i + 1].real() <= rot_lower[i].real())
+            return false;
+    }
+
+    auto sampleY = [](const std::array<Point, n_points>& surface, double x) -> std::optional<double> {
+        if (x < surface.front().real() || x > surface.back().real())
+            return std::nullopt;
+
+        for (size_t i = 0; i + 1 < n_points; i++) {
+            double x0 = surface[i].real();
+            double x1 = surface[i + 1].real();
+            if (x0 <= x && x <= x1) {
+                double t = (x - x0) / (x1 - x0);
+                return surface[i].imag() + t * (surface[i + 1].imag() - surface[i].imag());
+            }
+        }
+
+        return std::nullopt;
+    };
+
+    std::array<double, n_points> new_upper;
+    std::array<double, n_points> new_lower;
+
+    // Pin endpoints to the exact transformed LE/TE y-values so their averages are 0
+    double d_le = 0.5 * (upper[0] - lower[0]);
+    double d_te = 0.5 * (upper[n_points - 1] - lower[n_points - 1]);
+    double le_half = (Point(0.0, d_le) / chord).imag();
+    double te_half = (Point(0.0, d_te) / chord).imag();
+
+    new_upper[0] = le_half;
+    new_lower[0] = -le_half;
+    new_upper[n_points - 1] = te_half;
+    new_lower[n_points - 1] = -te_half;
+
+    for (uint64_t i = 1; i + 1 < n_points; i++) {
+        double x = static_cast<double>(i) / (n_points - 1);
+        auto u = sampleY(rot_upper, x);
+        auto l = sampleY(rot_lower, x);
+        if (!u || !l)
+            return false;
+        new_upper[i] = *u;
+        new_lower[i] = *l;
+    }
+
+    upper = new_upper;
+    lower = new_lower;
+    return true;
+    // END AI
+}
+
+bool UulAirfoil::isValid() const {
+    for (size_t i = 0; i < n_points; i++) {
+        double u = upper[i], l = lower[i];
+        if (std::isnan(u) || std::isnan(l) || l > u)
+            return false;
+    }
+    return true;
+}
+
 std::string UulAirfoil::serialize() const {
     std::string out;
 

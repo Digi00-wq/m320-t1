@@ -42,6 +42,11 @@ class UulAirfoil : public Airfoil {
     // Interpolate from idx = 0..2*n_points-1 via a catmull-rom spline
     std::optional<Point> interpolateUpperToLower(double idx) const;
 
+    // Translate the leading / trailing edge onto y=0.
+    bool canonicalize();
+
+    bool isValid() const;
+
     SeligAirfoil toSeligAirfoil() const;
     std::string serialize() const override;
 };

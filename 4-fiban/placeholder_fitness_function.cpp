@@ -3,10 +3,11 @@
 
 namespace afo {
 
-[[noreturn]] double fitnessFunction(const UulAirfoil& airfoil, const Measurer& measurer) {
+double fitnessFunction(const UulAirfoil& airfoil, Measurer& measurer) {
     (void)airfoil;
     (void)measurer;
-    std::cout << "Error: The fitness function was not overriden!" << std::endl;
+    // std::cout << "Error: The fitness function was not overriden!" << std::endl;
+    return 0.;
     exit(1);
 }
 

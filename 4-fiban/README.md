@@ -38,7 +38,7 @@ Example:
 
 namespace afo{
 
-double fitnessFunction(const UulAirfoil& airfoil, const Measurer& measurer) {
+double fitnessFunction(const UulAirfoil& airfoil, Measurer& measurer) {
     // Return how "good" this airfoil is, higher is better.
     double fitness = 1.0;
     return fitness;

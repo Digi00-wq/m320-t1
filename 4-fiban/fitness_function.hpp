@@ -4,6 +4,6 @@
 
 namespace afo {
 
-double fitnessFunction(const UulAirfoil& airfoil, const Measurer& measurer);
+double fitnessFunction(const UulAirfoil& airfoil, Measurer& measurer);
 
 }

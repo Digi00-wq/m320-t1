@@ -19,6 +19,7 @@ add_executable(airfoil_optimizer
     measurer.cpp
     optimizer.cpp
     display.cpp
+    files.cpp
     placeholder_fitness_function.cpp
 )
 

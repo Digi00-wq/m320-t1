@@ -17,12 +17,15 @@ bool measurerTypeFromString(absl::string_view str, MeasurerType& out) {
 std::unique_ptr<Measurer> Measurer::create(MeasurerType type) {
     if (type == MeasurerType::NEURALFOIL) {
         return std::make_unique<NeuralFoilMeasurer>();
-    } else if (type == MeasurerType::XFOIL) {
-        return std::make_unique<XFoilMeasurer>();
-    } else if (type == MeasurerType::HYBRID) {
-        return std::make_unique<NeuralFoilWithWindTunnelMeasurer>();
-    }
+    } /* else if (type == MeasurerType::XFOIL) {
+         return std::make_unique<XFoilMeasurer>();
+     } else if (type == MeasurerType::HYBRID) {
+         return std::make_unique<NeuralFoilWithWindTunnelMeasurer>();
+     } */
     return nullptr;
 }
+
+bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
+                                 absl::Span<MeasureResult> output) {}
 
 } // namespace afo

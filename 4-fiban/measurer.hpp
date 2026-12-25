@@ -40,21 +40,23 @@ class Measurer {
 };
 
 class NeuralFoilMeasurer : public Measurer {
-  private:
+  public:
     virtual bool measure(const absl::Span<MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
 
+/*
 class XFoilMeasurer : public Measurer {
-  private:
+  public:
     virtual bool measure(const absl::Span<MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
 
 class NeuralFoilWithWindTunnelMeasurer : public Measurer {
-  private:
+  public:
     virtual bool measure(const absl::Span<MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
+*/
 
 } // namespace afo

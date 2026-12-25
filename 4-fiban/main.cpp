@@ -1,13 +1,41 @@
+#include "airfoil.hpp"
 #include "measurer.hpp"
 #include "optimizer.hpp"
+#include <absl/status/status.h>
+#include <absl/status/statusor.h>
 #include <absl/strings/string_view.h>
 #include <charconv>
 #include <cstddef>
+#include <fstream>
+#include <ios>
 #include <iostream>
 
 using namespace afo;
 
 enum class OperationType { OPTIMIZE, FITNESS, CONVERT };
+
+static absl::StatusOr<std::string> readFileContents(absl::string_view path) {
+    std::ifstream file{std::string(path), std::ios::binary};
+
+    if (!file.good())
+        return absl::InternalError("File read failed");
+
+    std::ostringstream ss;
+    ss << file.rdbuf();
+
+    return ss.str();
+}
+
+absl::Status writeFileContents(absl::string_view path, absl::string_view contents) {
+    std::ofstream file{std::string(path), std::ios::binary};
+
+    file.write(contents.data(), contents.size());
+
+    if (file.good())
+        return absl::OkStatus();
+
+    return absl::InternalError("File write failed");
+}
 
 int main(int argc, char** argv) {
     std::vector<absl::string_view> args(argc - 1);
@@ -23,6 +51,7 @@ int main(int argc, char** argv) {
     std::optional<MeasurerType> measurer = MeasurerType::HYBRID;
     std::optional<OperationType> operation;
     std::optional<absl::string_view> input_file;
+    std::optional<AirfoilType> input_type;
     std::optional<absl::string_view> output_file;
 
     for (size_t i = 0; i < args.size(); i++) {
@@ -41,13 +70,32 @@ int main(int argc, char** argv) {
             } else if (s == "--num-generations") {
                 std::from_chars(next.begin(), next.end(), n_generations.value());
             } else if (s == "--measurer") {
-                measurerTypeFromString(next, measurer.value());
+                MeasurerType t;
+                if (measurerTypeFromString(next, t))
+                    measurer.emplace(t);
             } else if (s == "--input") {
                 input_file = next;
+            } else if (s == "--input-type") {
+                AirfoilType t;
+                if (airfoilTypeFromString(next, t))
+                    input_type.emplace(t);
             } else if (s == "--output") {
                 output_file = next;
             }
         }
+    }
+
+    if (operation == OperationType::CONVERT) {
+        std::string input = *readFileContents(input_file.value());
+        std::string output;
+
+        if (*input_type == AirfoilType::UUL) {
+            output = UulAirfoil(input).toSeligAirfoil().serialize();
+        } else {
+            output = SeligAirfoil(input).toUulAirfoil().serialize();
+        }
+
+        writeFileContents(*output_file, output);
     }
 
     if (operation == OperationType::OPTIMIZE) {

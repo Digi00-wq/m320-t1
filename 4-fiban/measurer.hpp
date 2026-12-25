@@ -2,6 +2,7 @@
 
 #include "airfoil.hpp"
 #include <absl/strings/string_view.h>
+#include <memory>
 #include <optional>
 
 namespace afo {
@@ -18,6 +19,8 @@ struct MeasureResult {
 class Measurer {
   public:
     virtual ~Measurer() = 0;
+
+    static std::unique_ptr<Measurer> create(MeasurerType type);
 
     // alpha = angle of attack
     // re = Reynold's number

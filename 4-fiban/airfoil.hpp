@@ -15,18 +15,20 @@ enum class AirfoilType { UUL, SELIG };
 // return false on failure
 bool airfoilTypeFromString(absl::string_view str, AirfoilType& out);
 
-class Airfoil {
-  public:
+struct UulAirfoil;
+struct SeligAirfoil;
+
+struct Airfoil {
     virtual ~Airfoil() = default;
+
+    virtual std::optional<UulAirfoil> toUulAirfoil() const = 0;
+    virtual std::optional<SeligAirfoil> toSeligAirfoil() const = 0;
 
     virtual std::string serialize() const = 0;
 };
 
-class SeligAirfoil;
-
 // Uniform upper/lower Airfoil
-class UulAirfoil : public Airfoil {
-  public:
+struct UulAirfoil : public Airfoil {
     static constexpr uint64_t n_points = 128;
 
     // First is leading edge, last is trailing edge
@@ -48,11 +50,13 @@ class UulAirfoil : public Airfoil {
 
     bool isValid() const;
 
-    std::optional<SeligAirfoil> toSeligAirfoil() const;
+    inline std::optional<UulAirfoil> toUulAirfoil() const override { return *this; };
+    std::optional<SeligAirfoil> toSeligAirfoil() const override;
+
     std::string serialize() const override;
 };
 
-class SeligAirfoil : public Airfoil {
+struct SeligAirfoil : public Airfoil {
   public:
     std::vector<Point> points;
 
@@ -60,7 +64,9 @@ class SeligAirfoil : public Airfoil {
 
     inline SeligAirfoil() {};
 
-    std::optional<UulAirfoil> toUulAirfoil() const;
+    std::optional<UulAirfoil> toUulAirfoil() const override;
+    inline std::optional<SeligAirfoil> toSeligAirfoil() const override { return *this; };
+
     std::string serialize() const override;
 };
 

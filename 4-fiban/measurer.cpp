@@ -2,11 +2,22 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdint>
+#include <cstdio>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <numbers>
 #include <onnxruntime_c_api.h>
+#include <sstream>
 #include <string>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -545,5 +556,269 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
     return true;
     // END AI
 }
+
+// START AI (Google Antigravity)
+std::string XFoilMeasurer::additionalInfoString() {
+    std::string s;
+    s += "Backend: XFOIL\n";
+    s += "XFOIL runs: " + std::to_string(n_runs.load(std::memory_order_relaxed)) + '\n';
+    s += "Invalid input failures: " +
+         std::to_string(n_invalid_inputs.load(std::memory_order_relaxed)) + '\n';
+    s += "Convergence failures: " +
+         std::to_string(n_convergence_failures.load(std::memory_order_relaxed)) + '\n';
+    s += "Timeouts: " + std::to_string(n_timeouts.load(std::memory_order_relaxed)) + '\n';
+    return s;
+}
+
+bool XFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
+                               absl::Span<MeasureResult> output) {
+    if (inputs.empty())
+        return true;
+
+    for (MeasureResult& res : output) {
+        res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
+    }
+
+    static std::atomic<uint64_t> global_seq{0};
+
+    // Group inputs that share the exact same airfoil, Re, and Tu into a single XFOIL sweep
+    struct Group {
+        size_t rep_idx;
+        std::vector<size_t> indices;
+    };
+
+    auto sameAirfoil = [](const SeligAirfoil& a, const SeligAirfoil& b) -> bool {
+        return a.points == b.points;
+    };
+
+    std::vector<Group> groups;
+    uint64_t invalid_count = 0;
+
+    for (size_t i = 0; i < inputs.size(); i++) {
+        const MeasureInput& in = inputs[i];
+        if (in.airfoil.points.size() < 3 || !std::isfinite(in.alpha) || !std::isfinite(in.re) ||
+            in.re <= 0.0 || !std::isfinite(in.tu)) {
+            invalid_count++;
+            continue;
+        }
+
+        bool coords_ok = true;
+        for (const Point& p : in.airfoil.points) {
+            if (!std::isfinite(p.real()) || !std::isfinite(p.imag())) {
+                coords_ok = false;
+                break;
+            }
+        }
+        if (!coords_ok) {
+            invalid_count++;
+            continue;
+        }
+
+        bool added = false;
+        for (Group& g : groups) {
+            const MeasureInput& rep = inputs[g.rep_idx];
+            if (rep.re == in.re && rep.tu == in.tu && sameAirfoil(rep.airfoil, in.airfoil)) {
+                g.indices.push_back(i);
+                added = true;
+                break;
+            }
+        }
+        if (!added) {
+            groups.push_back(Group{i, {i}});
+        }
+    }
+
+    if (invalid_count > 0)
+        n_invalid_inputs.fetch_add(invalid_count, std::memory_order_relaxed);
+
+    uint64_t conv_fail_count = 0;
+    uint64_t timeout_count = 0;
+    const pid_t self_pid = getpid();
+
+    for (const Group& g : groups) {
+        n_runs.fetch_add(1, std::memory_order_relaxed);
+
+        const MeasureInput& rep = inputs[g.rep_idx];
+        const uint64_t seq = global_seq.fetch_add(1, std::memory_order_relaxed);
+        const std::filesystem::path run_dir =
+            "/tmp/xf_" + std::to_string(self_pid) + "_" + std::to_string(seq);
+        std::error_code ec;
+        std::filesystem::remove_all(run_dir, ec);
+        if (!std::filesystem::create_directories(run_dir, ec)) {
+            conv_fail_count += g.indices.size();
+            continue;
+        }
+
+        const std::filesystem::path dat_path = run_dir / "a.dat";
+        const std::filesystem::path in_path = run_dir / "c.in";
+        const std::filesystem::path pol_path = run_dir / "p.pol";
+
+        // Write Selig airfoil file
+        {
+            std::ofstream dat_file(dat_path);
+            if (!dat_file.is_open()) {
+                std::filesystem::remove_all(run_dir, ec);
+                conv_fail_count += g.indices.size();
+                continue;
+            }
+            dat_file << rep.airfoil.serialize();
+        }
+
+        // Partition alphas into non-negative (ascending from 0) and negative (descending from 0)
+        // so XFOIL warm-starts its boundary layer smoothly away from alpha = 0
+        std::vector<double> pos_alphas;
+        std::vector<double> neg_alphas;
+        for (size_t idx : g.indices) {
+            double a = inputs[idx].alpha;
+            if (a >= 0.0)
+                pos_alphas.push_back(a);
+            else
+                neg_alphas.push_back(a);
+        }
+        std::sort(pos_alphas.begin(), pos_alphas.end());
+        pos_alphas.erase(std::unique(pos_alphas.begin(), pos_alphas.end()), pos_alphas.end());
+        std::sort(neg_alphas.begin(), neg_alphas.end(), std::greater<double>());
+        neg_alphas.erase(std::unique(neg_alphas.begin(), neg_alphas.end()), neg_alphas.end());
+
+        double n_crit =
+            (rep.tu > 0.0) ? std::clamp(-8.43 - 2.4 * std::log(rep.tu), 1.0, 14.0) : 14.0;
+
+        // Build XFOIL command script (paths relative to run_dir)
+        {
+            std::ofstream cmd_file(in_path);
+            if (!cmd_file.is_open()) {
+                std::filesystem::remove_all(run_dir, ec);
+                conv_fail_count += g.indices.size();
+                continue;
+            }
+            cmd_file << "PLOP\n"
+                     << "G F\n"
+                     << "\n"
+                     << "LOAD a.dat\n"
+                     << "PANE\n"
+                     << "OPER\n"
+                     << "VISC " << std::scientific << std::setprecision(4) << rep.re << "\n"
+                     << "VPAR\n"
+                     << "N " << std::fixed << std::setprecision(3) << n_crit << "\n"
+                     << "\n"
+                     << "ITER 100\n"
+                     << "PACC\n"
+                     << "p.pol\n"
+                     << "\n";
+
+            cmd_file << std::fixed << std::setprecision(3);
+            for (double a : pos_alphas) {
+                cmd_file << "ALFA " << a << "\n";
+            }
+            if (!neg_alphas.empty()) {
+                if (!pos_alphas.empty())
+                    cmd_file << "INIT\n";
+                for (double a : neg_alphas) {
+                    cmd_file << "ALFA " << a << "\n";
+                }
+            }
+
+            cmd_file << "PACC\n"
+                     << "\n"
+                     << "QUIT\n";
+        }
+
+        // Spawn XFOIL inside run_dir so any scratch files (e.g. :00.bl) stay in /tmp
+        const std::string run_dir_str = run_dir.string();
+        pid_t child = fork();
+        if (child == 0) {
+            if (chdir(run_dir_str.c_str()) != 0)
+                _exit(127);
+            int in_fd = open("c.in", O_RDONLY);
+            int null_fd = open("/dev/null", O_WRONLY);
+            if (in_fd < 0 || null_fd < 0)
+                _exit(127);
+            dup2(in_fd, STDIN_FILENO);
+            dup2(null_fd, STDOUT_FILENO);
+            dup2(null_fd, STDERR_FILENO);
+            close(in_fd);
+            close(null_fd);
+            char* const argv[] = {const_cast<char*>("xfoil"), nullptr};
+            execvp("xfoil", argv);
+            _exit(127);
+        }
+
+        bool timed_out = false;
+        if (child > 0) {
+            const size_t n_unique = pos_alphas.size() + neg_alphas.size();
+            const auto timeout =
+                std::chrono::milliseconds(std::min<size_t>(15000, 3000 + 200 * n_unique));
+            const auto deadline = std::chrono::steady_clock::now() + timeout;
+
+            int wstatus = 0;
+            while (true) {
+                pid_t r = waitpid(child, &wstatus, WNOHANG);
+                if (r == child)
+                    break;
+                if (r < 0)
+                    break;
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    timed_out = true;
+                    kill(child, SIGKILL);
+                    waitpid(child, &wstatus, 0);
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+
+        if (timed_out)
+            timeout_count++;
+
+        // Parse converged polar points from pol_path
+        struct PolarPoint {
+            double alpha, cl, cd, cm;
+        };
+        std::vector<PolarPoint> parsed;
+
+        std::ifstream pol_file(pol_path);
+        if (pol_file.is_open()) {
+            std::string line;
+            bool in_table = false;
+            while (std::getline(pol_file, line)) {
+                if (!in_table) {
+                    if (line.find("------") != std::string::npos)
+                        in_table = true;
+                    continue;
+                }
+                std::istringstream ls(line);
+                double a = 0.0, cl = 0.0, cd = 0.0, cdp = 0.0, cm = 0.0;
+                if ((ls >> a >> cl >> cd >> cdp >> cm) && std::isfinite(a) && std::isfinite(cl) &&
+                    std::isfinite(cd) && std::isfinite(cm)) {
+                    parsed.push_back(PolarPoint{a, cl, cd, cm});
+                }
+            }
+        }
+
+        std::filesystem::remove_all(run_dir, ec);
+
+        for (size_t idx : g.indices) {
+            double target_a = inputs[idx].alpha;
+            bool matched = false;
+            for (const PolarPoint& pp : parsed) {
+                if (std::abs(pp.alpha - target_a) <= 1e-2) {
+                    output[idx] = MeasureResult{pp.cl, pp.cd, pp.cm, 1.0, true};
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched)
+                conv_fail_count++;
+        }
+    }
+
+    if (conv_fail_count > 0)
+        n_convergence_failures.fetch_add(conv_fail_count, std::memory_order_relaxed);
+    if (timeout_count > 0)
+        n_timeouts.fetch_add(timeout_count, std::memory_order_relaxed);
+
+    return true;
+}
+// END AI
 
 } // namespace afo

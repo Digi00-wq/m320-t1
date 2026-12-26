@@ -87,6 +87,15 @@ class NeuralFoilMeasurer : public Measurer {
 };
 
 class XFoilMeasurer : public Measurer {
+    // START AI (Google Antigravity)
+    std::atomic<uint64_t> n_runs{0};
+    std::atomic<uint64_t> n_invalid_inputs{0};
+    std::atomic<uint64_t> n_convergence_failures{0};
+    std::atomic<uint64_t> n_timeouts{0};
+
+    virtual std::string additionalInfoString() override;
+    // END AI
+
   public:
     virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
                             absl::Span<MeasureResult> output) override;

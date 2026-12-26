@@ -32,6 +32,7 @@ bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out);
 // END AI
 
 struct MeasureResult {
+    // conf 0.0 to 1.0, 1.0 is most confident.
     double cl, cd, cm, conf;
     bool ok;
 };
@@ -48,12 +49,15 @@ struct MeasureInput {
 };
 
 class Measurer {
+  private:
+    virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
+                            absl::Span<MeasureResult> outputs) = 0;
+
   public:
     virtual ~Measurer() = default;
 
     // We use batched execution as this makes measuring significantly faster for some measurers.
-    virtual bool measure(absl::Span<const MeasureInput> inputs,
-                         absl::Span<MeasureResult> outputs) = 0;
+    bool measure(absl::Span<const MeasureInput> inputs, absl::Span<MeasureResult> outputs);
 };
 
 class NeuralFoilMeasurer : public Measurer {
@@ -70,21 +74,21 @@ class NeuralFoilMeasurer : public Measurer {
     NeuralFoilMeasurer& operator=(const NeuralFoilMeasurer&) = delete;
     // END AI
 
-    virtual bool measure(absl::Span<const MeasureInput> inputs,
-                         absl::Span<MeasureResult> output) override;
+    virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
+                            absl::Span<MeasureResult> output) override;
 };
 
 class XFoilMeasurer : public Measurer {
   public:
-    virtual bool measure(absl::Span<const MeasureInput> inputs,
-                         absl::Span<MeasureResult> output) override;
+    virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
+                            absl::Span<MeasureResult> output) override;
 };
 
 class ViternaCorriganExtrapolator : public Measurer {
     ViternaCorriganExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
 
-    virtual bool measure(absl::Span<const MeasureInput> inputs,
-                         absl::Span<MeasureResult> output) override;
+    virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
+                            absl::Span<MeasureResult> output) override;
 };
 
 } // namespace afo

@@ -80,6 +80,13 @@ bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out) 
     return true;
 }
 
+bool Measurer::measure(absl::Span<const MeasureInput> inputs, absl::Span<MeasureResult> outputs) {
+    if (inputs.size() != outputs.size())
+        return false;
+
+    return rawMeasure(inputs, outputs);
+}
+
 struct NeuralFoilMeasurer::Impl {
     const OrtApi* api = nullptr;
     OrtEnv* env = nullptr;
@@ -132,8 +139,8 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
         OrtCUDAProviderOptionsV2* cuda_opts = nullptr;
         status = impl->api->CreateCUDAProviderOptions(&cuda_opts);
         if (!status) {
-            status = impl->api->SessionOptionsAppendExecutionProvider_CUDA_V2(
-                impl->session_options, cuda_opts);
+            status = impl->api->SessionOptionsAppendExecutionProvider_CUDA_V2(impl->session_options,
+                                                                              cuda_opts);
             impl->api->ReleaseCUDAProviderOptions(cuda_opts);
         }
         if (!status) {
@@ -154,8 +161,8 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
         return;
     }
 
-    status = impl->api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault,
-                                            &impl->memory_info);
+    status =
+        impl->api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &impl->memory_info);
     if (status) {
         impl->api->ReleaseStatus(status);
         impl->api->ReleaseSession(impl->session);
@@ -167,10 +174,10 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
 NeuralFoilMeasurer::~NeuralFoilMeasurer() = default;
 // END AI
 
-bool NeuralFoilMeasurer::measure(absl::Span<const MeasureInput> inputs,
-                                 absl::Span<MeasureResult> output) {
+bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
+                                    absl::Span<MeasureResult> output) {
     // START AI (Google Antigravity)
-    if (!impl || !impl->session || inputs.size() != output.size())
+    if (!impl || !impl->session)
         return false;
 
     if (inputs.empty())

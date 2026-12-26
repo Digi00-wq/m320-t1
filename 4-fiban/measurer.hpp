@@ -8,7 +8,7 @@
 
 namespace afo {
 
-enum class MeasurerType { XFOIL, NEURALFOIL, HYBRID };
+enum class MeasurerType { NEURALFOIL, XFOIL };
 
 // return false on failure
 bool measurerTypeFromString(absl::string_view str, MeasurerType& out);
@@ -93,6 +93,7 @@ class XFoilMeasurer : public Measurer {
 };
 
 class ViternaCorriganExtrapolator : public Measurer {
+  public:
     ViternaCorriganExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
 
     virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,

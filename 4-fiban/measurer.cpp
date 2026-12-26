@@ -321,10 +321,29 @@ bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
 
         std::array<double, 18> w{};
         solveLeastSquares(a, b, m, 18, w.data());
+        size_t fit_cols = 18;
         if (w[17] < 0.0) {
             solveLeastSquares(a, b, m, 17, w.data());
             w[17] = 0.0;
+            fit_cols = 17;
         }
+
+        // Reject airfoils that cannot be faithfully represented by 8-weight Kulfan CST
+        constexpr double max_cst_rmse = 0.0025;
+        constexpr double max_cst_err = 0.010;
+        double err_sq_sum = 0.0;
+        double max_err = 0.0;
+        for (size_t r = 0; r < m; r++) {
+            double pred = 0.0;
+            for (size_t c = 0; c < fit_cols; c++)
+                pred += a[c * m + r] * w[c];
+            double err = std::abs(pred - b[r]);
+            err_sq_sum += err * err;
+            max_err = std::max(max_err, err);
+        }
+        double rmse = std::sqrt(err_sq_sum / static_cast<double>(m));
+        if (!std::isfinite(rmse) || rmse > max_cst_rmse || max_err > max_cst_err)
+            continue;
 
         double delta_alpha_deg = rot_rad * (180.0 / std::numbers::pi);
         double alpha_eff_rad = (in.alpha + delta_alpha_deg) * (std::numbers::pi / 180.0);

@@ -19,15 +19,40 @@ endif()
 
 find_package(absl REQUIRED)
 find_package(onnxruntime REQUIRED)
+find_package(OpenMP REQUIRED)
 
-add_executable(airfoil_optimizer
-    main.cpp
+add_library(airfoil_optimizer_lib SHARED
     airfoil.cpp
     measurer.cpp
     optimizer.cpp
     display.cpp
     files.cpp
     placeholder_fitness_function.cpp
+)
+
+set_target_properties(airfoil_optimizer_lib PROPERTIES
+    OUTPUT_NAME "airfoil_optimizer"
+)
+
+target_compile_options(airfoil_optimizer_lib PRIVATE
+    -fno-exceptions
+    -fno-rtti
+    -Wall
+    -Wextra
+)
+
+target_link_libraries(airfoil_optimizer_lib PUBLIC
+    absl::btree
+    absl::span
+    absl::status
+    absl::statusor
+    absl::strings
+    onnxruntime::onnxruntime
+    OpenMP::OpenMP_CXX
+)
+
+add_executable(airfoil_optimizer
+    main.cpp
 )
 
 set_target_properties(airfoil_optimizer PROPERTIES
@@ -42,11 +67,6 @@ target_compile_options(airfoil_optimizer PRIVATE
 )
 
 target_link_libraries(airfoil_optimizer PRIVATE
-    absl::btree
-    absl::span
-    absl::status
-    absl::statusor
-    absl::strings
-    onnxruntime::onnxruntime
+    airfoil_optimizer_lib
 )
 # END AI

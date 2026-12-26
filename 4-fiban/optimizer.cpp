@@ -76,7 +76,7 @@ Optimizer::Optimizer(uint64_t _n_candidates, uint64_t _n_mutations,
     // Sort descending
     std::sort(candidates.begin(), candidates.end(),
               [](const UulAirfoilWithFitness& a, const UulAirfoilWithFitness& b) {
-                  return a.fitness < b.fitness;
+                  return a.fitness > b.fitness;
               });
 
     // Truncate to only the best ones
@@ -84,6 +84,7 @@ Optimizer::Optimizer(uint64_t _n_candidates, uint64_t _n_mutations,
 }
 
 void Optimizer::nextGeneration() {
+#pragma omp parallel for
     for (auto& candidate : candidates) {
         std::vector<UulAirfoilWithFitness> mutations = {candidate};
 

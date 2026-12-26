@@ -101,9 +101,16 @@ class XFoilMeasurer : public Measurer {
                             absl::Span<MeasureResult> output) override;
 };
 
-class ViternaCorriganExtrapolator : public Measurer {
+class MeasurementExtrapolator : public Measurer {
+  protected:
+    std::unique_ptr<Measurer> base_measurer;
+
+    MeasurementExtrapolator(std::unique_ptr<Measurer> base_measurer);
+};
+
+class ViternaCorriganMeasurementExtrapolator : public MeasurementExtrapolator {
   public:
-    ViternaCorriganExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
+    ViternaCorriganMeasurementExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
 
     virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
                             absl::Span<MeasureResult> output) override;

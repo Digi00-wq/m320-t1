@@ -128,7 +128,7 @@ std::unique_ptr<Measurer> Cli::constructMeasurer() {
     }
 
     if (use_viterna_corrigan) {
-        measurer = std::make_unique<ViternaCorriganExtrapolator>(std::move(measurer));
+        measurer = std::make_unique<ViternaCorriganMeasurementExtrapolator>(std::move(measurer));
     }
 
     return measurer;

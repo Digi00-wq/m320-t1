@@ -102,7 +102,9 @@ int main(int argc, char** argv) {
         for (uint64_t i = 0; i < *n_generations; i++) {
             optimizer.nextGeneration();
 
-            std::cout << "best fitness: " << optimizer.currentBest().fitness << std::endl;
+            const UulAirfoilWithFitness& best = optimizer.currentBest();
+            std::cout << "best fitness: " << best.fitness << std::endl;
+            std::cout << airfoilAsciiString(best.airfoil) << std::endl;
         }
 
         writeFileContents(*output_file, optimizer.currentBest().airfoil.serialize());

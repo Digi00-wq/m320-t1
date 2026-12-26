@@ -14,7 +14,7 @@ double fitnessFunction(const UulAirfoil& airfoil, Measurer& measurer) {
     MeasureResult result;
     measurer.measure(absl::MakeSpan(&input, 1), absl::MakeSpan(&result, 1));
 
-    if (!result.ok || result.conf < 0.9)
+    if (result.status != MeasureResultStatus::OK || result.conf < 0.9)
         return -100.;
 
     return result.cl / result.cd;

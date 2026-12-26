@@ -19,7 +19,7 @@ double clSum(const UulAirfoil& airfoil, Measurer& measurer, double re, double tu
     double cl_sum = 0;
 
     for (const auto& x : outputs) {
-        if (x.ok && x.conf > 0.9)
+        if (x.status != MeasureResultStatus::OK && x.conf > 0.9)
             cl_sum += x.cl / x.cd;
     }
 

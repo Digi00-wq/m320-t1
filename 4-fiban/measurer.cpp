@@ -90,6 +90,8 @@ bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out) 
     return true;
 }
 
+// END AI
+
 bool Measurer::measure(absl::Span<const MeasureInput> inputs, absl::Span<MeasureResult> outputs) {
     if (inputs.size() != outputs.size())
         return false;
@@ -271,7 +273,7 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         return true;
 
     for (MeasureResult& res : output) {
-        res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
+        res = MeasureResult{0.0, 0.0, 0.0, 0.0, MeasureResultStatus::SOLVE_FAILURE};
     }
 
     uint64_t invalid_count = 0;
@@ -344,7 +346,12 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         const std::vector<Point>& pts = in.airfoil.points;
         const size_t m = pts.size();
 
-        if (m < 18 || !std::isfinite(in.alpha) || !std::isfinite(in.re) || in.re <= 0.0 ||
+        if (m < 18) {
+            output[idx].status = MeasureResultStatus::BAD_AIRFOIL;
+            invalid_count++;
+            continue;
+        }
+        if (!std::isfinite(in.alpha) || !std::isfinite(in.re) || in.re <= 0.0 ||
             !std::isfinite(in.tu)) {
             invalid_count++;
             continue;
@@ -358,6 +365,7 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
             }
         }
         if (!coords_ok) {
+            output[idx].status = MeasureResultStatus::BAD_AIRFOIL;
             invalid_count++;
             continue;
         }
@@ -375,6 +383,7 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         }
         double chord_len = std::sqrt(max_dist_sq);
         if (chord_len <= 1e-12) {
+            output[idx].status = MeasureResultStatus::BAD_AIRFOIL;
             invalid_count++;
             continue;
         }
@@ -447,6 +456,7 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         }
         double rmse = std::sqrt(err_sq_sum / static_cast<double>(m));
         if (!std::isfinite(rmse) || rmse > max_cst_rmse || max_err > max_cst_err) {
+            output[idx].status = MeasureResultStatus::BAD_AIRFOIL;
             cst_fail_count++;
             continue;
         }
@@ -547,7 +557,8 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
             std::isfinite(cl) && std::isfinite(cd) && std::isfinite(cm) && std::isfinite(conf);
         if (!ok)
             nonfinite_out++;
-        output[valid_indices[k]] = MeasureResult{cl, cd, cm, conf, ok};
+        output[valid_indices[k]] = MeasureResult{
+            cl, cd, cm, conf, ok ? MeasureResultStatus::OK : MeasureResultStatus::SOLVE_FAILURE};
     }
     if (nonfinite_out > 0)
         impl->n_onnx_failures.fetch_add(nonfinite_out, std::memory_order_relaxed);
@@ -576,7 +587,7 @@ bool XFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         return true;
 
     for (MeasureResult& res : output) {
-        res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
+        res = MeasureResult{0.0, 0.0, 0.0, 0.0, MeasureResultStatus::SOLVE_FAILURE};
     }
 
     static std::atomic<uint64_t> global_seq{0};
@@ -596,8 +607,13 @@ bool XFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
 
     for (size_t i = 0; i < inputs.size(); i++) {
         const MeasureInput& in = inputs[i];
-        if (in.airfoil.points.size() < 3 || !std::isfinite(in.alpha) || !std::isfinite(in.re) ||
-            in.re <= 0.0 || !std::isfinite(in.tu)) {
+        if (in.airfoil.points.size() < 3) {
+            output[i].status = MeasureResultStatus::BAD_AIRFOIL;
+            invalid_count++;
+            continue;
+        }
+        if (!std::isfinite(in.alpha) || !std::isfinite(in.re) || in.re <= 0.0 ||
+            !std::isfinite(in.tu)) {
             invalid_count++;
             continue;
         }
@@ -610,6 +626,7 @@ bool XFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
             }
         }
         if (!coords_ok) {
+            output[i].status = MeasureResultStatus::BAD_AIRFOIL;
             invalid_count++;
             continue;
         }
@@ -802,7 +819,7 @@ bool XFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
             bool matched = false;
             for (const PolarPoint& pp : parsed) {
                 if (std::abs(pp.alpha - target_a) <= 1e-2) {
-                    output[idx] = MeasureResult{pp.cl, pp.cd, pp.cm, 1.0, true};
+                    output[idx] = MeasureResult{pp.cl, pp.cd, pp.cm, 1.0, MeasureResultStatus::OK};
                     matched = true;
                     break;
                 }
@@ -850,7 +867,7 @@ bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const Measure
         return true;
 
     for (MeasureResult& res : output) {
-        res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
+        res = MeasureResult{0.0, 0.0, 0.0, 0.0, MeasureResultStatus::SOLVE_FAILURE};
     }
 
     constexpr double stall_alpha_deg = 15.0;
@@ -888,11 +905,50 @@ bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const Measure
     if (!base_measurer->measure(base_inputs, absl::MakeSpan(base_outputs)))
         return false;
 
+    std::vector<MeasureResult> anchor_results(inputs.size());
+    std::vector<double> anchor_alphas_deg(inputs.size(), stall_alpha_deg);
+    std::vector<size_t> retry_indices;
+
+    for (size_t i = 0; i < inputs.size(); i++) {
+        if (anchor_slot[i] >= 0) {
+            anchor_results[i] = base_outputs[static_cast<size_t>(anchor_slot[i])];
+            if (anchor_results[i].status == MeasureResultStatus::SOLVE_FAILURE)
+                retry_indices.push_back(i);
+        }
+    }
+
+    // If the 15 deg anchor failed to converge (not BAD_AIRFOIL), back off to smaller stall angles
+    constexpr std::array<double, 3> fallback_anchors_deg = {12.0, 9.0, 6.0};
+    for (double fallback_deg : fallback_anchors_deg) {
+        if (retry_indices.empty())
+            break;
+
+        std::vector<MeasureInput> retry_inputs;
+        retry_inputs.reserve(retry_indices.size());
+        for (size_t idx : retry_indices) {
+            MeasureInput anchor = inputs[idx];
+            double sign = (anchor.alpha >= 0.0) ? 1.0 : -1.0;
+            anchor.alpha = sign * fallback_deg;
+            retry_inputs.push_back(std::move(anchor));
+        }
+
+        std::vector<MeasureResult> retry_outputs(retry_inputs.size());
+        if (!base_measurer->measure(retry_inputs, absl::MakeSpan(retry_outputs)))
+            return false;
+
+        std::vector<size_t> next_retry;
+        for (size_t k = 0; k < retry_indices.size(); k++) {
+            size_t idx = retry_indices[k];
+            anchor_results[idx] = retry_outputs[k];
+            anchor_alphas_deg[idx] = fallback_deg;
+            if (retry_outputs[k].status == MeasureResultStatus::SOLVE_FAILURE)
+                next_retry.push_back(idx);
+        }
+        retry_indices = std::move(next_retry);
+    }
+
     const double cd_max =
         (default_aspect_ratio <= 50.0) ? (1.11 + 0.018 * default_aspect_ratio) : 2.01;
-    const double a_s = stall_alpha_deg * deg_to_rad;
-    const double sin_as = std::sin(a_s);
-    const double cos_as = std::cos(a_s);
 
     uint64_t extrap_count = 0;
 
@@ -902,15 +958,27 @@ bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const Measure
             continue;
         }
 
-        const MeasureResult& anchor = base_outputs[static_cast<size_t>(anchor_slot[i])];
+        const MeasureResult& anchor = anchor_results[i];
         const MeasureResult* raw =
             (raw_slot[i] >= 0) ? &base_outputs[static_cast<size_t>(raw_slot[i])] : nullptr;
 
-        if (!anchor.ok) {
-            if (raw)
-                output[i] = *raw;
+        if (anchor.status == MeasureResultStatus::BAD_AIRFOIL) {
+            output[i] = anchor;
             continue;
         }
+
+        if (anchor.status != MeasureResultStatus::OK) {
+            if (raw && raw->status == MeasureResultStatus::OK)
+                output[i] = *raw;
+            else
+                output[i] = anchor;
+            continue;
+        }
+
+        const double anchor_deg = anchor_alphas_deg[i];
+        const double a_s = anchor_deg * deg_to_rad;
+        const double sin_as = std::sin(a_s);
+        const double cos_as = std::cos(a_s);
 
         double alpha_deg = inputs[i].alpha;
         double sign = (alpha_deg >= 0.0) ? 1.0 : -1.0;
@@ -936,7 +1004,12 @@ bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const Measure
         double cd_vit = 0.0;
         double cm_vit = 0.0;
 
-        if (wrapped <= 90.0) {
+        if (wrapped <= anchor_deg) {
+            double t = wrapped / anchor_deg;
+            cl_vit = sign * cl_s * t;
+            cd_vit = cd_s;
+            cm_vit = anchor.cm * t;
+        } else if (wrapped <= 90.0) {
             double sin_a = std::sin(a_rad);
             double cos_a = std::cos(a_rad);
             double cl_mag = a1 * std::sin(2.0 * a_rad) + a2 * (cos_a * cos_a) / sin_a;
@@ -956,7 +1029,8 @@ bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const Measure
         }
 
         double w_base = 0.0;
-        if (raw && raw->ok && abs_alpha_deg < full_viterna_alpha_deg) {
+        if (raw && raw->status == MeasureResultStatus::OK &&
+            abs_alpha_deg < full_viterna_alpha_deg) {
             double angle_fade = 1.0 - (abs_alpha_deg - stall_alpha_deg) /
                                           (full_viterna_alpha_deg - stall_alpha_deg);
             w_base = std::clamp(raw->conf * angle_fade, 0.0, 1.0);
@@ -971,7 +1045,8 @@ bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const Measure
             std::isfinite(cl) && std::isfinite(cd) && std::isfinite(cm) && std::isfinite(conf);
         if (ok)
             extrap_count++;
-        output[i] = MeasureResult{cl, cd, cm, conf, ok};
+        output[i] = MeasureResult{
+            cl, cd, cm, conf, ok ? MeasureResultStatus::OK : MeasureResultStatus::SOLVE_FAILURE};
     }
 
     if (extrap_count > 0)

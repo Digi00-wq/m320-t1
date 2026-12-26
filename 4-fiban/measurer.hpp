@@ -32,10 +32,12 @@ bool neuralFoilModelSizeFromString(absl::string_view str, NeuralFoilModelSize& o
 bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out);
 // END AI
 
+enum class MeasureResultStatus { OK, BAD_AIRFOIL, SOLVE_FAILURE };
+
 struct MeasureResult {
     // conf 0.0 to 1.0, 1.0 is most confident.
     double cl, cd, cm, conf;
-    bool ok;
+    MeasureResultStatus status;
 };
 
 struct MeasureInput {

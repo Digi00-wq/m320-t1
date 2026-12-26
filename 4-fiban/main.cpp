@@ -104,6 +104,8 @@ int main(int argc, char** argv) {
         }
         // TODO: add the other measurers
 
+        std::cout << measurer->infoString() << std::endl;
+
         Optimizer optimizer(*n_candidates, *n_mutations, fitnessFunction, *measurer);
 
         for (uint64_t i = 0; i < *n_generations; i++) {
@@ -113,6 +115,8 @@ int main(int argc, char** argv) {
             std::cout << "best fitness: " << best.fitness << std::endl;
             std::cout << airfoilAsciiString(best.airfoil) << std::endl;
         }
+
+        std::cout << measurer->infoString() << std::endl;
 
         writeFileContents(*output_file, optimizer.currentBest().airfoil.serialize());
 

@@ -3,6 +3,7 @@
 #include "airfoil.hpp"
 #include <absl/strings/string_view.h>
 #include <absl/types/span.h>
+#include <atomic>
 #include <memory>
 
 namespace afo {
@@ -49,15 +50,20 @@ struct MeasureInput {
 };
 
 class Measurer {
-  private:
+    std::atomic<uint64_t> n_measurements = 0;
+    std::atomic<uint64_t> n_batches = 0;
     virtual bool rawMeasure(absl::Span<const MeasureInput> inputs,
                             absl::Span<MeasureResult> outputs) = 0;
+
+    virtual std::string additionalInfoString() { return ""; };
 
   public:
     virtual ~Measurer() = default;
 
     // We use batched execution as this makes measuring significantly faster for some measurers.
     bool measure(absl::Span<const MeasureInput> inputs, absl::Span<MeasureResult> outputs);
+
+    std::string infoString();
 };
 
 class NeuralFoilMeasurer : public Measurer {
@@ -65,6 +71,8 @@ class NeuralFoilMeasurer : public Measurer {
     // START AI (Google Antigravity)
     struct Impl;
     std::unique_ptr<Impl> impl;
+
+    virtual std::string additionalInfoString() override;
 
   public:
     NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend);

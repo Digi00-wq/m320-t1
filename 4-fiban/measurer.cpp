@@ -1,6 +1,7 @@
 #include "measurer.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -84,7 +85,31 @@ bool Measurer::measure(absl::Span<const MeasureInput> inputs, absl::Span<Measure
     if (inputs.size() != outputs.size())
         return false;
 
+    n_measurements += inputs.size();
+    n_batches++;
+
     return rawMeasure(inputs, outputs);
+}
+
+std::string Measurer::infoString() {
+    std::string s;
+    s += "Measurements: " + std::to_string(n_measurements) + '\n';
+    s += "Batches: " + std::to_string(n_batches) + '\n';
+
+    return s + additionalInfoString();
+}
+
+// START AI (Google Antigravity)
+static const char* backendName(NeuralFoilBackend backend) {
+    switch (backend) {
+    case NeuralFoilBackend::AUTO:
+        return "auto";
+    case NeuralFoilBackend::CUDA:
+        return "cuda";
+    case NeuralFoilBackend::CPU:
+        return "cpu";
+    }
+    return "auto";
 }
 
 struct NeuralFoilMeasurer::Impl {
@@ -93,7 +118,14 @@ struct NeuralFoilMeasurer::Impl {
     OrtSessionOptions* session_options = nullptr;
     OrtSession* session = nullptr;
     OrtMemoryInfo* memory_info = nullptr;
+    NeuralFoilModelSize model_size = NeuralFoilModelSize::XXLARGE;
+    NeuralFoilBackend requested_backend = NeuralFoilBackend::AUTO;
     bool using_cuda = false;
+    std::string init_error;
+
+    std::atomic<uint64_t> n_invalid_inputs{0};
+    std::atomic<uint64_t> n_cst_fit_failures{0};
+    std::atomic<uint64_t> n_onnx_failures{0};
 
     ~Impl() {
         if (!api)
@@ -111,13 +143,19 @@ struct NeuralFoilMeasurer::Impl {
 
 NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend)
     : impl(std::make_unique<Impl>()) {
+    impl->model_size = model_size;
+    impl->requested_backend = backend;
+
     impl->api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
-    if (!impl->api)
+    if (!impl->api) {
+        impl->init_error = "ONNX Runtime API unavailable";
         return;
+    }
 
     OrtStatus* status =
         impl->api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "airfoil_optimizer", &impl->env);
     if (status) {
+        impl->init_error = impl->api->GetErrorMessage(status);
         impl->api->ReleaseStatus(status);
         impl->env = nullptr;
         return;
@@ -125,6 +163,7 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
 
     status = impl->api->CreateSessionOptions(&impl->session_options);
     if (status) {
+        impl->init_error = impl->api->GetErrorMessage(status);
         impl->api->ReleaseStatus(status);
         impl->session_options = nullptr;
         return;
@@ -146,9 +185,12 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
         if (!status) {
             impl->using_cuda = true;
         } else {
-            impl->api->ReleaseStatus(status);
-            if (backend == NeuralFoilBackend::CUDA)
+            if (backend == NeuralFoilBackend::CUDA) {
+                impl->init_error = impl->api->GetErrorMessage(status);
+                impl->api->ReleaseStatus(status);
                 return;
+            }
+            impl->api->ReleaseStatus(status);
         }
     }
 
@@ -156,6 +198,7 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
     status = impl->api->CreateSession(impl->env, model_path.c_str(), impl->session_options,
                                       &impl->session);
     if (status) {
+        impl->init_error = impl->api->GetErrorMessage(status);
         impl->api->ReleaseStatus(status);
         impl->session = nullptr;
         return;
@@ -164,6 +207,7 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
     status =
         impl->api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &impl->memory_info);
     if (status) {
+        impl->init_error = impl->api->GetErrorMessage(status);
         impl->api->ReleaseStatus(status);
         impl->api->ReleaseSession(impl->session);
         impl->session = nullptr;
@@ -172,13 +216,47 @@ NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoi
 }
 
 NeuralFoilMeasurer::~NeuralFoilMeasurer() = default;
+
+std::string NeuralFoilMeasurer::additionalInfoString() {
+    if (!impl)
+        return "NeuralFoil: uninitialized\n";
+
+    std::string s;
+    s += "Model size: ";
+    s += modelSizeName(impl->model_size);
+    s += '\n';
+
+    s += "Backend: ";
+    if (!impl->session)
+        s += "unavailable";
+    else
+        s += impl->using_cuda ? "CUDA" : "CPU";
+    s += " (requested: ";
+    s += backendName(impl->requested_backend);
+    s += ")\n";
+
+    if (!impl->session) {
+        s += "Init error: " + impl->init_error + '\n';
+    }
+
+    s += "Invalid input failures: " +
+         std::to_string(impl->n_invalid_inputs.load(std::memory_order_relaxed)) + '\n';
+    s += "CST fit failures: " +
+         std::to_string(impl->n_cst_fit_failures.load(std::memory_order_relaxed)) + '\n';
+    s += "ONNX inference failures: " +
+         std::to_string(impl->n_onnx_failures.load(std::memory_order_relaxed)) + '\n';
+    return s;
+}
 // END AI
 
 bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
                                     absl::Span<MeasureResult> output) {
     // START AI (Google Antigravity)
-    if (!impl || !impl->session)
+    if (!impl || !impl->session) {
+        if (impl)
+            impl->n_onnx_failures.fetch_add(inputs.size(), std::memory_order_relaxed);
         return false;
+    }
 
     if (inputs.empty())
         return true;
@@ -186,6 +264,9 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
     for (MeasureResult& res : output) {
         res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
     }
+
+    uint64_t invalid_count = 0;
+    uint64_t cst_fail_count = 0;
 
     auto solveLeastSquares = [](std::vector<double> a, std::vector<double> b, size_t m, size_t n,
                                 double* x_out) {
@@ -255,8 +336,10 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         const size_t m = pts.size();
 
         if (m < 18 || !std::isfinite(in.alpha) || !std::isfinite(in.re) || in.re <= 0.0 ||
-            !std::isfinite(in.tu))
+            !std::isfinite(in.tu)) {
+            invalid_count++;
             continue;
+        }
 
         bool coords_ok = true;
         for (const Point& p : pts) {
@@ -265,8 +348,10 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
                 break;
             }
         }
-        if (!coords_ok)
+        if (!coords_ok) {
+            invalid_count++;
             continue;
+        }
 
         // Normalize coordinates (matching AeroSandbox Airfoil.normalize)
         Point te = 0.5 * (pts.front() + pts.back());
@@ -280,8 +365,10 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
             }
         }
         double chord_len = std::sqrt(max_dist_sq);
-        if (chord_len <= 1e-12)
+        if (chord_len <= 1e-12) {
+            invalid_count++;
             continue;
+        }
 
         double scale = 1.0 / chord_len;
         Point le_orig = pts[le_dist_idx];
@@ -350,8 +437,10 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
             max_err = std::max(max_err, err);
         }
         double rmse = std::sqrt(err_sq_sum / static_cast<double>(m));
-        if (!std::isfinite(rmse) || rmse > max_cst_rmse || max_err > max_cst_err)
+        if (!std::isfinite(rmse) || rmse > max_cst_rmse || max_err > max_cst_err) {
+            cst_fail_count++;
             continue;
+        }
 
         double delta_alpha_deg = rot_rad * (180.0 / std::numbers::pi);
         double alpha_eff_rad = (in.alpha + delta_alpha_deg) * (std::numbers::pi / 180.0);
@@ -381,8 +470,10 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
                 break;
             }
         }
-        if (!feat_ok)
+        if (!feat_ok) {
+            invalid_count++;
             continue;
+        }
 
         double x_trans_qc = -x_trans + 0.25 * ((1.0 / scale) * std::cos(rot_rad)) - 0.25;
         double y_trans_qc = -y_trans + 0.25 * ((1.0 / scale) * std::sin(-rot_rad));
@@ -391,6 +482,11 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         valid_indices.push_back(idx);
         qc_shifts.emplace_back(x_trans_qc, y_trans_qc);
     }
+
+    if (invalid_count > 0)
+        impl->n_invalid_inputs.fetch_add(invalid_count, std::memory_order_relaxed);
+    if (cst_fail_count > 0)
+        impl->n_cst_fit_failures.fetch_add(cst_fail_count, std::memory_order_relaxed);
 
     if (valid_indices.empty())
         return true;
@@ -404,6 +500,7 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         input_shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input_tensor);
     if (status) {
         impl->api->ReleaseStatus(status);
+        impl->n_onnx_failures.fetch_add(valid_indices.size(), std::memory_order_relaxed);
         return false;
     }
 
@@ -416,6 +513,7 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
     impl->api->ReleaseValue(input_tensor);
     if (status) {
         impl->api->ReleaseStatus(status);
+        impl->n_onnx_failures.fetch_add(valid_indices.size(), std::memory_order_relaxed);
         return false;
     }
 
@@ -425,9 +523,11 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
         if (status)
             impl->api->ReleaseStatus(status);
         impl->api->ReleaseValue(output_tensor);
+        impl->n_onnx_failures.fetch_add(valid_indices.size(), std::memory_order_relaxed);
         return false;
     }
 
+    uint64_t nonfinite_out = 0;
     for (size_t k = 0; k < valid_indices.size(); k++) {
         double conf = static_cast<double>(out_data[4 * k + 0]);
         double cl = static_cast<double>(out_data[4 * k + 1]);
@@ -436,8 +536,12 @@ bool NeuralFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
                     cd * qc_shifts[k].second;
         bool ok =
             std::isfinite(cl) && std::isfinite(cd) && std::isfinite(cm) && std::isfinite(conf);
+        if (!ok)
+            nonfinite_out++;
         output[valid_indices[k]] = MeasureResult{cl, cd, cm, conf, ok};
     }
+    if (nonfinite_out > 0)
+        impl->n_onnx_failures.fetch_add(nonfinite_out, std::memory_order_relaxed);
 
     impl->api->ReleaseValue(output_tensor);
     return true;

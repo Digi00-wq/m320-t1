@@ -5,14 +5,6 @@
 #include <absl/types/span.h>
 #include <memory>
 
-// START AI (Google Antigravity)
-struct OrtApi;
-struct OrtEnv;
-struct OrtSessionOptions;
-struct OrtSession;
-struct OrtMemoryInfo;
-// END AI
-
 namespace afo {
 
 enum class MeasurerType { XFOIL, NEURALFOIL, HYBRID };
@@ -60,19 +52,15 @@ class Measurer {
     virtual ~Measurer() = default;
 
     // We use batched execution as this makes measuring significantly faster for some measurers.
-    virtual bool measure(const absl::Span<MeasureInput> inputs,
+    virtual bool measure(absl::Span<const MeasureInput> inputs,
                          absl::Span<MeasureResult> outputs) = 0;
 };
 
 class NeuralFoilMeasurer : public Measurer {
     static constexpr absl::string_view models_dir = "neuralfoil-models";
     // START AI (Google Antigravity)
-    const OrtApi* api = nullptr;
-    OrtEnv* env = nullptr;
-    OrtSessionOptions* session_options = nullptr;
-    OrtSession* session = nullptr;
-    OrtMemoryInfo* memory_info = nullptr;
-    bool using_cuda = false;
+    struct Impl;
+    std::unique_ptr<Impl> impl;
 
   public:
     NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend);
@@ -80,25 +68,22 @@ class NeuralFoilMeasurer : public Measurer {
 
     NeuralFoilMeasurer(const NeuralFoilMeasurer&) = delete;
     NeuralFoilMeasurer& operator=(const NeuralFoilMeasurer&) = delete;
-
-    bool isReady() const { return session != nullptr; }
-    bool isUsingCuda() const { return using_cuda; }
     // END AI
 
-    virtual bool measure(const absl::Span<MeasureInput> inputs,
+    virtual bool measure(absl::Span<const MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
 
 class XFoilMeasurer : public Measurer {
   public:
-    virtual bool measure(const absl::Span<MeasureInput> inputs,
+    virtual bool measure(absl::Span<const MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
 
 class ViternaCorriganExtrapolator : public Measurer {
     ViternaCorriganExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
 
-    virtual bool measure(const absl::Span<MeasureInput> inputs,
+    virtual bool measure(absl::Span<const MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
 

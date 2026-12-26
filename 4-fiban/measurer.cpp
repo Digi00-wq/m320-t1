@@ -80,81 +80,97 @@ bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out) 
     return true;
 }
 
-NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend) {
-    api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
-    if (!api)
+struct NeuralFoilMeasurer::Impl {
+    const OrtApi* api = nullptr;
+    OrtEnv* env = nullptr;
+    OrtSessionOptions* session_options = nullptr;
+    OrtSession* session = nullptr;
+    OrtMemoryInfo* memory_info = nullptr;
+    bool using_cuda = false;
+
+    ~Impl() {
+        if (!api)
+            return;
+        if (memory_info)
+            api->ReleaseMemoryInfo(memory_info);
+        if (session)
+            api->ReleaseSession(session);
+        if (session_options)
+            api->ReleaseSessionOptions(session_options);
+        if (env)
+            api->ReleaseEnv(env);
+    }
+};
+
+NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend)
+    : impl(std::make_unique<Impl>()) {
+    impl->api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+    if (!impl->api)
         return;
 
-    OrtStatus* status = api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "airfoil_optimizer", &env);
+    OrtStatus* status =
+        impl->api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "airfoil_optimizer", &impl->env);
     if (status) {
-        api->ReleaseStatus(status);
-        env = nullptr;
+        impl->api->ReleaseStatus(status);
+        impl->env = nullptr;
         return;
     }
 
-    status = api->CreateSessionOptions(&session_options);
+    status = impl->api->CreateSessionOptions(&impl->session_options);
     if (status) {
-        api->ReleaseStatus(status);
-        session_options = nullptr;
+        impl->api->ReleaseStatus(status);
+        impl->session_options = nullptr;
         return;
     }
 
-    status = api->SetSessionGraphOptimizationLevel(session_options, ORT_ENABLE_ALL);
+    status = impl->api->SetSessionGraphOptimizationLevel(impl->session_options, ORT_ENABLE_ALL);
     if (status) {
-        api->ReleaseStatus(status);
+        impl->api->ReleaseStatus(status);
     }
 
     if (backend == NeuralFoilBackend::AUTO || backend == NeuralFoilBackend::CUDA) {
         OrtCUDAProviderOptionsV2* cuda_opts = nullptr;
-        status = api->CreateCUDAProviderOptions(&cuda_opts);
+        status = impl->api->CreateCUDAProviderOptions(&cuda_opts);
         if (!status) {
-            status = api->SessionOptionsAppendExecutionProvider_CUDA_V2(session_options, cuda_opts);
-            api->ReleaseCUDAProviderOptions(cuda_opts);
+            status = impl->api->SessionOptionsAppendExecutionProvider_CUDA_V2(
+                impl->session_options, cuda_opts);
+            impl->api->ReleaseCUDAProviderOptions(cuda_opts);
         }
         if (!status) {
-            using_cuda = true;
+            impl->using_cuda = true;
         } else {
-            api->ReleaseStatus(status);
+            impl->api->ReleaseStatus(status);
             if (backend == NeuralFoilBackend::CUDA)
                 return;
         }
     }
 
     std::string model_path = std::string(models_dir) + "/" + modelSizeName(model_size) + ".onnx";
-    status = api->CreateSession(env, model_path.c_str(), session_options, &session);
+    status = impl->api->CreateSession(impl->env, model_path.c_str(), impl->session_options,
+                                      &impl->session);
     if (status) {
-        api->ReleaseStatus(status);
-        session = nullptr;
+        impl->api->ReleaseStatus(status);
+        impl->session = nullptr;
         return;
     }
 
-    status = api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory_info);
+    status = impl->api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault,
+                                            &impl->memory_info);
     if (status) {
-        api->ReleaseStatus(status);
-        api->ReleaseSession(session);
-        session = nullptr;
-        memory_info = nullptr;
+        impl->api->ReleaseStatus(status);
+        impl->api->ReleaseSession(impl->session);
+        impl->session = nullptr;
+        impl->memory_info = nullptr;
     }
 }
 
-NeuralFoilMeasurer::~NeuralFoilMeasurer() {
-    if (!api)
-        return;
-    if (memory_info)
-        api->ReleaseMemoryInfo(memory_info);
-    if (session)
-        api->ReleaseSession(session);
-    if (session_options)
-        api->ReleaseSessionOptions(session_options);
-    if (env)
-        api->ReleaseEnv(env);
-}
+NeuralFoilMeasurer::~NeuralFoilMeasurer() = default;
 // END AI
 
-bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
+bool NeuralFoilMeasurer::measure(absl::Span<const MeasureInput> inputs,
                                  absl::Span<MeasureResult> output) {
     // START AI (Google Antigravity)
-    if (!session || inputs.size() != output.size())
+    if (!impl || !impl->session || inputs.size() != output.size())
         return false;
 
     if (inputs.empty())
@@ -376,11 +392,11 @@ bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
     const int64_t input_shape[2] = {batch_size, static_cast<int64_t>(n_features)};
 
     OrtValue* input_tensor = nullptr;
-    OrtStatus* status = api->CreateTensorWithDataAsOrtValue(
-        memory_info, batch_features.data(), batch_features.size() * sizeof(float), input_shape, 2,
-        ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input_tensor);
+    OrtStatus* status = impl->api->CreateTensorWithDataAsOrtValue(
+        impl->memory_info, batch_features.data(), batch_features.size() * sizeof(float),
+        input_shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &input_tensor);
     if (status) {
-        api->ReleaseStatus(status);
+        impl->api->ReleaseStatus(status);
         return false;
     }
 
@@ -388,20 +404,20 @@ bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
     const char* output_names[] = {"output"};
     OrtValue* output_tensor = nullptr;
 
-    status =
-        api->Run(session, nullptr, input_names, &input_tensor, 1, output_names, 1, &output_tensor);
-    api->ReleaseValue(input_tensor);
+    status = impl->api->Run(impl->session, nullptr, input_names, &input_tensor, 1, output_names, 1,
+                            &output_tensor);
+    impl->api->ReleaseValue(input_tensor);
     if (status) {
-        api->ReleaseStatus(status);
+        impl->api->ReleaseStatus(status);
         return false;
     }
 
     float* out_data = nullptr;
-    status = api->GetTensorMutableData(output_tensor, reinterpret_cast<void**>(&out_data));
+    status = impl->api->GetTensorMutableData(output_tensor, reinterpret_cast<void**>(&out_data));
     if (status || !out_data) {
         if (status)
-            api->ReleaseStatus(status);
-        api->ReleaseValue(output_tensor);
+            impl->api->ReleaseStatus(status);
+        impl->api->ReleaseValue(output_tensor);
         return false;
     }
 
@@ -416,7 +432,7 @@ bool NeuralFoilMeasurer::measure(const absl::Span<MeasureInput> inputs,
         output[valid_indices[k]] = MeasureResult{cl, cd, cm, conf, ok};
     }
 
-    api->ReleaseValue(output_tensor);
+    impl->api->ReleaseValue(output_tensor);
     return true;
     // END AI
 }

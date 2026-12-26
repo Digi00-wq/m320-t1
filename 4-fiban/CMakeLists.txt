@@ -27,6 +27,7 @@ add_library(airfoil_optimizer_lib SHARED
     optimizer.cpp
     display.cpp
     files.cpp
+    cli.cpp
     placeholder_fitness_function.cpp
 )
 

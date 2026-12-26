@@ -23,20 +23,6 @@ bool measurerTypeFromString(absl::string_view str, MeasurerType& out) {
     return true;
 }
 
-std::unique_ptr<Measurer> Measurer::create(MeasurerType type) {
-    if (type == MeasurerType::NEURALFOIL) {
-        // START AI (Google Antigravity)
-        return std::make_unique<NeuralFoilMeasurer>(NeuralFoilModelSize::XXLARGE,
-                                                    NeuralFoilBackend::AUTO);
-        // END AI
-    } /* else if (type == MeasurerType::XFOIL) {
-         return std::make_unique<XFoilMeasurer>();
-     } else if (type == MeasurerType::HYBRID) {
-         return std::make_unique<NeuralFoilWithWindTunnelMeasurer>();
-     } */
-    return nullptr;
-}
-
 // START AI (Google Antigravity)
 static const char* modelSizeName(NeuralFoilModelSize size) {
     switch (size) {
@@ -94,8 +80,7 @@ bool neuralFoilBackendFromString(absl::string_view str, NeuralFoilBackend& out) 
     return true;
 }
 
-NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend,
-                                       absl::string_view models_dir) {
+NeuralFoilMeasurer::NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend) {
     api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
     if (!api)
         return;

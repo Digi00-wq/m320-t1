@@ -95,7 +95,14 @@ int main(int argc, char** argv) {
 
         writeFileContents(*output_file, *output);
     } else if (operation == OperationType::OPTIMIZE) {
-        std::unique_ptr<Measurer> measurer = Measurer::create(*measurer_type);
+        std::unique_ptr<Measurer> measurer;
+
+        if (measurer_type == MeasurerType::NEURALFOIL) {
+            // TODO: make these a cli flag
+            measurer = std::make_unique<NeuralFoilMeasurer>(NeuralFoilModelSize::XXLARGE,
+                                                            NeuralFoilBackend::AUTO);
+        }
+        // TODO: add the other measurers
 
         Optimizer optimizer(*n_candidates, *n_mutations, fitnessFunction, *measurer);
 

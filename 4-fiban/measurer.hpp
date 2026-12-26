@@ -59,14 +59,13 @@ class Measurer {
   public:
     virtual ~Measurer() = default;
 
-    static std::unique_ptr<Measurer> create(MeasurerType type);
-
     // We use batched execution as this makes measuring significantly faster for some measurers.
     virtual bool measure(const absl::Span<MeasureInput> inputs,
                          absl::Span<MeasureResult> outputs) = 0;
 };
 
 class NeuralFoilMeasurer : public Measurer {
+    static constexpr absl::string_view models_dir = "neuralfoil-models";
     // START AI (Google Antigravity)
     const OrtApi* api = nullptr;
     OrtEnv* env = nullptr;
@@ -76,9 +75,7 @@ class NeuralFoilMeasurer : public Measurer {
     bool using_cuda = false;
 
   public:
-    NeuralFoilMeasurer(NeuralFoilModelSize model_size = NeuralFoilModelSize::XXLARGE,
-                       NeuralFoilBackend backend = NeuralFoilBackend::AUTO,
-                       absl::string_view models_dir = "neuralfoil-models");
+    NeuralFoilMeasurer(NeuralFoilModelSize model_size, NeuralFoilBackend backend);
     ~NeuralFoilMeasurer() override;
 
     NeuralFoilMeasurer(const NeuralFoilMeasurer&) = delete;
@@ -92,18 +89,17 @@ class NeuralFoilMeasurer : public Measurer {
                          absl::Span<MeasureResult> output) override;
 };
 
-/*
 class XFoilMeasurer : public Measurer {
   public:
     virtual bool measure(const absl::Span<MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
 
-class NeuralFoilWithWindTunnelMeasurer : public Measurer {
-  public:
+class ViternaCorriganExtrapolator : public Measurer {
+    ViternaCorriganExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
+
     virtual bool measure(const absl::Span<MeasureInput> inputs,
                          absl::Span<MeasureResult> output) override;
 };
-*/
 
 } // namespace afo

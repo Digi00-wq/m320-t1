@@ -821,4 +821,164 @@ bool XFoilMeasurer::rawMeasure(absl::Span<const MeasureInput> inputs,
 }
 // END AI
 
+MeasurementExtrapolator::MeasurementExtrapolator(std::unique_ptr<Measurer>&& base_measurer)
+    : base_measurer(std::move(base_measurer)) {}
+
+// START AI (Google Antigravity)
+ViternaCorriganMeasurementExtrapolator::ViternaCorriganMeasurementExtrapolator(
+    std::unique_ptr<Measurer>&& base_measurer)
+    : MeasurementExtrapolator(std::move(base_measurer)) {}
+
+std::string ViternaCorriganMeasurementExtrapolator::additionalInfoString() {
+    std::string s;
+    s += "Extrapolator: Viterna-Corrigan\n";
+    s += "Extrapolated measurements: " +
+         std::to_string(n_extrapolated.load(std::memory_order_relaxed)) + '\n';
+    if (base_measurer) {
+        s += "--- Base measurer ---\n";
+        s += base_measurer->infoString();
+    }
+    return s;
+}
+
+bool ViternaCorriganMeasurementExtrapolator::rawMeasure(absl::Span<const MeasureInput> inputs,
+                                                        absl::Span<MeasureResult> output) {
+    if (!base_measurer)
+        return false;
+
+    if (inputs.empty())
+        return true;
+
+    for (MeasureResult& res : output) {
+        res = MeasureResult{0.0, 0.0, 0.0, 0.0, false};
+    }
+
+    constexpr double stall_alpha_deg = 15.0;
+    constexpr double full_viterna_alpha_deg = 30.0;
+    constexpr double deg_to_rad = std::numbers::pi / 180.0;
+
+    std::vector<MeasureInput> base_inputs;
+    base_inputs.reserve(inputs.size());
+
+    std::vector<int64_t> direct_slot(inputs.size(), -1);
+    std::vector<int64_t> anchor_slot(inputs.size(), -1);
+    std::vector<int64_t> raw_slot(inputs.size(), -1);
+
+    for (size_t i = 0; i < inputs.size(); i++) {
+        const MeasureInput& in = inputs[i];
+        if (std::isfinite(in.alpha) && std::abs(in.alpha) > stall_alpha_deg) {
+            double sign = (in.alpha >= 0.0) ? 1.0 : -1.0;
+            MeasureInput anchor = in;
+            anchor.alpha = sign * stall_alpha_deg;
+
+            anchor_slot[i] = static_cast<int64_t>(base_inputs.size());
+            base_inputs.push_back(std::move(anchor));
+
+            if (std::abs(in.alpha) < full_viterna_alpha_deg) {
+                raw_slot[i] = static_cast<int64_t>(base_inputs.size());
+                base_inputs.push_back(in);
+            }
+        } else {
+            direct_slot[i] = static_cast<int64_t>(base_inputs.size());
+            base_inputs.push_back(in);
+        }
+    }
+
+    std::vector<MeasureResult> base_outputs(base_inputs.size());
+    if (!base_measurer->measure(base_inputs, absl::MakeSpan(base_outputs)))
+        return false;
+
+    const double cd_max =
+        (default_aspect_ratio <= 50.0) ? (1.11 + 0.018 * default_aspect_ratio) : 2.01;
+    const double a_s = stall_alpha_deg * deg_to_rad;
+    const double sin_as = std::sin(a_s);
+    const double cos_as = std::cos(a_s);
+
+    uint64_t extrap_count = 0;
+
+    for (size_t i = 0; i < inputs.size(); i++) {
+        if (direct_slot[i] >= 0) {
+            output[i] = base_outputs[static_cast<size_t>(direct_slot[i])];
+            continue;
+        }
+
+        const MeasureResult& anchor = base_outputs[static_cast<size_t>(anchor_slot[i])];
+        const MeasureResult* raw =
+            (raw_slot[i] >= 0) ? &base_outputs[static_cast<size_t>(raw_slot[i])] : nullptr;
+
+        if (!anchor.ok) {
+            if (raw)
+                output[i] = *raw;
+            continue;
+        }
+
+        double alpha_deg = inputs[i].alpha;
+        double sign = (alpha_deg >= 0.0) ? 1.0 : -1.0;
+        double abs_alpha_deg = std::abs(alpha_deg);
+
+        double wrapped = std::fmod(abs_alpha_deg, 360.0);
+        if (wrapped > 180.0) {
+            wrapped = 360.0 - wrapped;
+            sign = -sign;
+        }
+
+        double cl_s = sign * anchor.cl;
+        double cd_s = std::max(anchor.cd, 0.005);
+        double cd_peak = std::max(cd_max, cd_s + 0.05);
+
+        double a1 = 0.5 * cd_peak;
+        double a2 = (cl_s - cd_peak * sin_as * cos_as) * (sin_as / (cos_as * cos_as));
+        double b1 = cd_peak;
+        double b2 = (cd_s - cd_peak * sin_as * sin_as) / cos_as;
+
+        double a_rad = wrapped * deg_to_rad;
+        double cl_vit = 0.0;
+        double cd_vit = 0.0;
+        double cm_vit = 0.0;
+
+        if (wrapped <= 90.0) {
+            double sin_a = std::sin(a_rad);
+            double cos_a = std::cos(a_rad);
+            double cl_mag = a1 * std::sin(2.0 * a_rad) + a2 * (cos_a * cos_a) / sin_a;
+            cl_vit = sign * cl_mag;
+            cd_vit = std::max(b1 * sin_a * sin_a + b2 * cos_a, 0.005);
+
+            double frac = (a_rad - a_s) / (0.5 * std::numbers::pi - a_s);
+            double cn_mag = cl_mag * cos_a + cd_vit * sin_a;
+            cm_vit = anchor.cm * (1.0 - frac) - 0.25 * sign * cn_mag * frac;
+        } else {
+            double a_back = std::numbers::pi - a_rad;
+            double sin_a = std::sin(a_back);
+            double cos_a = std::cos(a_back);
+            cl_vit = -sign * a1 * std::sin(2.0 * a_back);
+            cd_vit = std::max(cd_peak * sin_a * sin_a + 0.05 * cos_a * cos_a, 0.005);
+            cm_vit = -0.25 * sign * cd_vit * sin_a;
+        }
+
+        double w_base = 0.0;
+        if (raw && raw->ok && abs_alpha_deg < full_viterna_alpha_deg) {
+            double angle_fade = 1.0 - (abs_alpha_deg - stall_alpha_deg) /
+                                          (full_viterna_alpha_deg - stall_alpha_deg);
+            w_base = std::clamp(raw->conf * angle_fade, 0.0, 1.0);
+        }
+
+        double cl = (w_base > 0.0) ? (w_base * raw->cl + (1.0 - w_base) * cl_vit) : cl_vit;
+        double cd = (w_base > 0.0) ? (w_base * raw->cd + (1.0 - w_base) * cd_vit) : cd_vit;
+        double cm = (w_base > 0.0) ? (w_base * raw->cm + (1.0 - w_base) * cm_vit) : cm_vit;
+        double conf =
+            (w_base > 0.0) ? (w_base * raw->conf + (1.0 - w_base) * anchor.conf) : anchor.conf;
+        bool ok =
+            std::isfinite(cl) && std::isfinite(cd) && std::isfinite(cm) && std::isfinite(conf);
+        if (ok)
+            extrap_count++;
+        output[i] = MeasureResult{cl, cd, cm, conf, ok};
+    }
+
+    if (extrap_count > 0)
+        n_extrapolated.fetch_add(extrap_count, std::memory_order_relaxed);
+
+    return true;
+}
+// END AI
+
 } // namespace afo

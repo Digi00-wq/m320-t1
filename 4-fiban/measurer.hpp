@@ -105,10 +105,17 @@ class MeasurementExtrapolator : public Measurer {
   protected:
     std::unique_ptr<Measurer> base_measurer;
 
-    MeasurementExtrapolator(std::unique_ptr<Measurer> base_measurer);
+    MeasurementExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
 };
 
 class ViternaCorriganMeasurementExtrapolator : public MeasurementExtrapolator {
+    // START AI (Google Antigravity)
+    static constexpr double default_aspect_ratio = 10.0;
+    std::atomic<uint64_t> n_extrapolated{0};
+
+    virtual std::string additionalInfoString() override;
+    // END AI
+
   public:
     ViternaCorriganMeasurementExtrapolator(std::unique_ptr<Measurer>&& base_measurer);
 

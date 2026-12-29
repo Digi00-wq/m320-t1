@@ -8,6 +8,8 @@ import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.system.MemoryUtil.NULL;
 
+import java.util.ArrayList;
+
 public class HelloWindow {
 
     private static final int INITIAL_WIDTH = 400;
@@ -16,6 +18,10 @@ public class HelloWindow {
     private long window;
     private int width = INITIAL_WIDTH;
     private int height = INITIAL_HEIGHT;
+    // Window size in screen coordinates (differs from framebuffer size on
+    // HiDPI / scaled displays)
+    private int winWidth = INITIAL_WIDTH;
+    private int winHeight = INITIAL_HEIGHT;
 
     private boolean clicked = false;
     private double cursorX = 0.0;
@@ -26,6 +32,10 @@ public class HelloWindow {
     private float btnY;
     private final float btnWidth = 140f;
     private final float btnHeight = 44f;
+
+    private int size = 30;
+
+    private int[][] maze = new int[size][size];
 
     public void run() {
         init();
@@ -44,12 +54,31 @@ public class HelloWindow {
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
+        // create window adn set title
         window = glfwCreateWindow(width, height, "Default LWJGL Window", NULL, NULL);
         if (window == NULL) {
             throw new RuntimeException("Failed to create the GLFW window");
         }
 
+        // On scaled displays the framebuffer (pixels) is larger than the
+        // window (screen coordinates), so query both
+        int[] fbW = new int[1], fbH = new int[1];
+        glfwGetFramebufferSize(window, fbW, fbH);
+        width = fbW[0];
+        height = fbH[0];
+        int[] wW = new int[1], wH = new int[1];
+        glfwGetWindowSize(window, wW, wH);
+        winWidth = wW[0];
+        winHeight = wH[0];
+
         updateLayout();
+
+        glfwSetWindowSizeCallback(window, (win, w, h) -> {
+            if (w > 0 && h > 0) {
+                this.winWidth = w;
+                this.winHeight = h;
+            }
+        });
 
         // Track window resizing and update the OpenGL viewport + centered
         // button position
@@ -62,19 +91,22 @@ public class HelloWindow {
             }
         });
 
-        // Track cursor position in window coordinates
+        // Cursor arrives in window coordinates; convert to framebuffer
+        // pixels so it matches the coordinates the button is drawn in
         glfwSetCursorPosCallback(window, (win, xpos, ypos) -> {
-            this.cursorX = xpos;
-            this.cursorY = ypos;
+            this.cursorX = xpos * width / (double) winWidth;
+            this.cursorY = ypos * height / (double) winHeight;
         });
 
         // Detect left-click inside the button bounds
         glfwSetMouseButtonCallback(window, (win, button, action, mods) -> {
             if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
-                if (isInsideButton(cursorX, cursorY)) {
-                    clicked = true;
-                    glfwSetWindowTitle(win, "Default LWJGL Window — Button clicked!");
-                }
+                // if (isInsideButton(cursorX, cursorY)) {
+                // clicked = true;
+                // glfwSetWindowTitle(win, "Default LWJGL Window — Button
+                // clicked!");
+                // }
+                generateMaze();
             }
         });
 
@@ -105,6 +137,8 @@ public class HelloWindow {
     private void loop() {
         glViewport(0, 0, width, height);
 
+        generateMaze();
+
         while (!glfwWindowShouldClose(window)) {
             // Change background/status indicator when clicked, otherwise
             // "Ready" state
@@ -125,11 +159,50 @@ public class HelloWindow {
             glMatrixMode(GL_MODELVIEW);
             glLoadIdentity();
 
-            drawStatusBar();
-            drawButton();
+            // drawStatusBar();
+            // drawButton();
+            drawMaze();
 
             glfwSwapBuffers(window);
             glfwPollEvents();
+        }
+    }
+
+    private void generateMaze() {
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                if (i == 0 || j == 0 || i == size - 1 || j == size - 1) {
+                    maze[i][j] = 1;
+                } else {
+                    maze[i][j] = (int) Math.round(Math.random());
+                }
+            }
+        }
+    }
+
+    private void drawMaze() {
+        // TODO: replace constant 10
+        int baseX = 50;
+        int baseY = 50;
+        int cubeSize;
+        if (width > height) {
+            cubeSize = (height - baseY * 2) / size;
+            baseX = (width - cubeSize * size) / 2;
+        } else {
+            cubeSize = (width - baseX * 2) / size;
+            baseY = (height - cubeSize * size) / 2;
+        }
+
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                if (maze[i][j] == 0) {
+                    glColor3f(1.0f, 1.0f, 1.0f);
+                } else {
+
+                    glColor3f(0.0f, 0.0f, 0.0f);
+                }
+                drawQuad(baseX + cubeSize * i, baseY + cubeSize * j, cubeSize, cubeSize);
+            }
         }
     }
 
